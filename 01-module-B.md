@@ -1032,3 +1032,228 @@ show bgp ipv4 unicast neighbors 11.11.11.11 advertised-routes
 <p align="center"><img src="images/module-B/04/gw-core-gw-1-neighbor-check.png" width="850" /></p>
 
 Подтверждены соседство IS-IS UP, маршрут 11.11.11.11/32 и установленная BGP-сессия. GW-CORE анонсирует GW-1 ровно один маршрут — 0.0.0.0/0. На одном снимке наблюдались кратковременные изменения состояния te0; стабильность проверим после настройки всей магистрали. NAT ещё не настроен.
+
+### GW-2 (VMID 10001) — адресация, IS-IS и iBGP
+
+| Интерфейс | Порт | Адрес | Назначение |
+|---|---|---|---|
+| CORE | te0 | 63.27.18.57/23 | GW-CORE, untagged |
+| ZSPD | te1 | 78.23.0.65/27 | VLAN 17, ZSPD-SW |
+| loopback.0 | — | 22.22.22.22/32 | Router-ID |
+
+Проверяем физические порты. Создаём логические интерфейсы, назначаем адреса и привязываем их через service-instance. На клиентском порту encapsulation dot1q выбирает VLAN, rewrite pop 1 удаляет один тег при входе (обратная операция выполняется симметрично). Коммутацию на стороне коммутатора проверим отдельно.
+
+```text
+enable
+show port brief
+configure terminal
+interface CORE
+ description LINK-TO-GW-CORE
+ ip address 63.27.18.57/23
+exit
+interface ZSPD
+ description LINK-TO-ZSPD-SW
+ ip address 78.23.0.65/27
+exit
+interface loopback.0
+ ip address 22.22.22.22/32
+exit
+port te0
+ service-instance CORE
+  encapsulation untagged
+  connect ip interface CORE
+ exit
+exit
+port te1
+ service-instance ZSPD
+  encapsulation dot1q 17
+  rewrite pop 1
+  connect ip interface ZSPD
+ exit
+exit
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/04/gw-2-network-config.png" width="850" /></p>
+
+Проверяем адресацию и связность:
+
+```text
+show interface
+ping 63.27.18.1
+```
+
+<p align="center"><img src="images/module-B/04/gw-2-network-check.png" width="850" /></p>
+
+Настраиваем IS-IS L2 в области 49.0001, пассивный Loopback, point-to-point на CORE. Клиентский интерфейс не включаем в IS-IS. Затем создаём три iBGP-соседства в AS 64499 через Loopback, ограничивая входящие анонсы GW-CORE точным префиксом 0.0.0.0/0.
+
+```text
+configure terminal
+router isis ISP
+ net 49.0001.0220.2202.2022.00
+ is-type level-2-only
+ metric-style wide
+ passive-interface loopback.0
+exit
+interface CORE
+ ip router isis ISP
+ isis circuit-type level-2-only
+ isis network point-to-point
+exit
+interface loopback.0
+ ip router isis ISP
+exit
+ip prefix-list DEFAULT-ONLY seq 5 permit 0.0.0.0/0
+route-map DEFAULT-IN permit 10
+ match ip address prefix-list DEFAULT-ONLY
+exit
+router bgp 64499
+ bgp router-id 22.22.22.22
+ neighbor 44.44.44.44 remote-as 64499
+ neighbor 44.44.44.44 update-source loopback.0
+ neighbor 44.44.44.44 route-map DEFAULT-IN in
+ neighbor 11.11.11.11 remote-as 64499
+ neighbor 11.11.11.11 update-source loopback.0
+ neighbor 33.33.33.33 remote-as 64499
+ neighbor 33.33.33.33 update-source loopback.0
+exit
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/04/gw-2-routing-config.png" width="850" /></p>
+
+Проверяем после сходимости протоколов:
+
+```text
+show isis neighbor
+show ip route isis
+show ip bgp summary
+show ip bgp
+show ip route bgp
+```
+
+<p align="center"><img src="images/module-B/04/gw-2-routing-check.png" width="850" /></p>
+
+На снимке первоначальные проверки выполнены до установления BGP-сессий; последующие сообщения UP подтверждают их установление с GW-1 и GW-CORE. Для итоговой проверки повторите show ip bgp summary и show ip route bgp: ожидаются три установленные сессии и маршрут 0.0.0.0/0 через 44.44.44.44. Получение и установка default route на этом устройстве пока не подтверждены отдельным снимком.
+
+### GW-3 (VMID 10003) — адресация, IS-IS и iBGP
+
+| Интерфейс | Порт | Адрес | Назначение |
+|---|---|---|---|
+| CORE | te0 | 34.95.33.229/24 | GW-CORE, untagged |
+| PROVIDER | te1 | 78.23.0.1/26 | VLAN 25, PROVIDER-SW |
+| loopback.0 | — | 33.33.33.33/32 | Router-ID |
+
+Проверяем физические порты. Создаём логические интерфейсы, назначаем адреса и привязываем их через service-instance. На клиентском порту encapsulation dot1q выбирает VLAN, rewrite pop 1 удаляет один тег при входе (обратная операция выполняется симметрично). Коммутацию на стороне коммутатора проверим отдельно.
+
+```text
+enable
+show port brief
+configure terminal
+interface CORE
+ description LINK-TO-GW-CORE
+ ip address 34.95.33.229/24
+exit
+interface PROVIDER
+ description LINK-TO-PROVIDER-SW
+ ip address 78.23.0.1/26
+exit
+interface loopback.0
+ ip address 33.33.33.33/32
+exit
+port te0
+ service-instance CORE
+  encapsulation untagged
+  connect ip interface CORE
+ exit
+exit
+port te1
+ service-instance PROVIDER
+  encapsulation dot1q 25
+  rewrite pop 1
+  connect ip interface PROVIDER
+ exit
+exit
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/04/gw-3-network-config.png" width="850" /></p>
+
+Проверяем адресацию и связность:
+
+```text
+show interface
+ping 34.95.33.1
+```
+
+<p align="center"><img src="images/module-B/04/gw-3-network-check.png" width="850" /></p>
+
+Настраиваем IS-IS L2 в области 49.0001, пассивный Loopback, point-to-point на CORE. Клиентский интерфейс не включаем в IS-IS. Затем создаём три iBGP-соседства в AS 64499 через Loopback, ограничивая входящие анонсы GW-CORE точным префиксом 0.0.0.0/0.
+
+```text
+configure terminal
+router isis ISP
+ net 49.0001.0330.3303.3033.00
+ is-type level-2-only
+ metric-style wide
+ passive-interface loopback.0
+exit
+interface CORE
+ ip router isis ISP
+ isis circuit-type level-2-only
+ isis network point-to-point
+exit
+interface loopback.0
+ ip router isis ISP
+exit
+ip prefix-list DEFAULT-ONLY seq 5 permit 0.0.0.0/0
+route-map DEFAULT-IN permit 10
+ match ip address prefix-list DEFAULT-ONLY
+exit
+router bgp 64499
+ bgp router-id 33.33.33.33
+ neighbor 44.44.44.44 remote-as 64499
+ neighbor 44.44.44.44 update-source loopback.0
+ neighbor 44.44.44.44 route-map DEFAULT-IN in
+ neighbor 11.11.11.11 remote-as 64499
+ neighbor 11.11.11.11 update-source loopback.0
+ neighbor 22.22.22.22 remote-as 64499
+ neighbor 22.22.22.22 update-source loopback.0
+exit
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/04/gw-3-routing-config.png" width="850" /></p>
+
+Проверяем после сходимости протоколов:
+
+```text
+show isis neighbor
+show ip route isis
+show ip bgp summary
+show ip bgp
+show ip route bgp
+```
+
+<p align="center"><img src="images/module-B/04/gw-3-routing-check.png" width="850" /></p>
+
+На снимке первоначальные проверки выполнены до установления BGP-сессий; последующие сообщения UP подтверждают их установление с GW-1, GW-2 и GW-CORE. Для итоговой проверки повторите show ip bgp summary и show ip route bgp: ожидаются три установленные сессии и маршрут 0.0.0.0/0 через 44.44.44.44. Получение и установка default route на этом устройстве пока не подтверждены отдельным снимком.
+
+### Итоговая проверка магистрали на GW-CORE
+
+В vtysh выполняем:
+
+```text
+show isis neighbor
+show ip route isis
+show bgp ipv4 unicast summary
+show bgp ipv4 unicast
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-backbone-check.png" width="850" /></p>
+
+Подтверждены три IS-IS-соседа L2 Up, три маршрута до Loopback соседей, три установленные iBGP-сессии и один отправленный префикс каждому соседу. По сообщениям EcoRouterOS подтверждено установление остальных трёх сессий Full Mesh. Неактивные IS-IS-маршруты к непосредственно подключённым сетям нормальны: предпочтительны connected-маршруты. Перед завершением пункта 2.7 необходимо подтвердить установку default route на GW-2 и GW-3. NAT, клиентские PA/PI-анонсы и проверка VLAN остаются на последующие этапы.
