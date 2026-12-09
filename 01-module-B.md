@@ -752,3 +752,117 @@ vtysh -c "show version"
 <p align="center"><img src="images/module-B/04/gw-core-frr-install.png" width="850" /></p>
 
 Подтверждена версия FRRouting 10.7.0-alt1, служба active, bgpd и isisd включены в файле конфигурации. Динамическая маршрутизация ещё не настроена.
+
+### GW-CORE — настройка IS-IS (пункты 2.4–2.4.2)
+
+Используем одну область 49.0001 и Level-2-only. System-ID получаем из Loopback: дополняем каждый октет до трёх цифр, объединяем и делим на группы по четыре цифры. Например, 44.44.44.44 → 044.044.044.044 → 0440.4404.4044.
+
+| Устройство | Loopback / Router-ID | NET |
+|---|---|---|
+| GW-CORE | 44.44.44.44 | 49.0001.0440.4404.4044.00 |
+| GW-1 | 11.11.11.11 | 49.0001.0110.1101.1011.00 |
+| GW-2 | 22.22.22.22 | 49.0001.0220.2202.2022.00 |
+| GW-3 | 33.33.33.33 | 49.0001.0330.3303.3033.00 |
+
+Открываем vtysh из оболочки root и выполняем:
+
+```text
+configure terminal
+router isis ISP
+ net 49.0001.0440.4404.4044.00
+ is-type level-2-only
+ metric-style wide
+exit
+interface ens19
+ ip router isis ISP
+ isis network point-to-point
+exit
+interface ens20
+ ip router isis ISP
+ isis network point-to-point
+exit
+interface ens21
+ ip router isis ISP
+ isis network point-to-point
+exit
+interface dummy.0
+ ip router isis ISP
+ isis passive
+exit
+end
+write memory
+```
+
+Команда net задаёт область и System-ID; is-type ограничивает процесс уровнем L2; metric-style wide выбирает широкие метрики (в данной версии FRR настройка не отображается явно в running-config). На магистральных интерфейсах используем point-to-point, а dummy.0 анонсируем пассивно. Внешний ens18 не включаем в IS-IS.
+
+<p align="center"><img src="images/module-B/04/gw-core-isis-config.png" width="850" /></p>
+
+Проверяем:
+
+```text
+show running-config
+show isis interface
+show isis neighbor
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-isis-check.png" width="850" /></p>
+
+Все четыре интерфейса IS-IS отображаются Up, магистральные — p2p L2. Соседей пока нет: EcoRouterOS ещё не настроены. Конфигурация сохранена в /etc/frr/frr.conf.
+
+### GW-CORE — настройка iBGP (пункты 2.1–2.3, 2.5–2.7)
+
+Используем AS 64499 и dummy/loopback для соседства. На текущем этапе GW-CORE анонсирует только маршрут по умолчанию. Полносвязную схему iBGP завершим на остальных маршрутизаторах. Политику расширим для необходимых PA/PI-сетей после настройки клиентских сегментов.
+
+```text
+configure terminal
+ip prefix-list DEFAULT-ONLY seq 5 permit 0.0.0.0/0
+route-map DEFAULT-OUT permit 10
+ match ip address prefix-list DEFAULT-ONLY
+exit
+router bgp 64499
+ bgp router-id 44.44.44.44
+ neighbor 11.11.11.11 remote-as 64499
+ neighbor 11.11.11.11 update-source dummy.0
+ neighbor 22.22.22.22 remote-as 64499
+ neighbor 22.22.22.22 update-source dummy.0
+ neighbor 33.33.33.33 remote-as 64499
+ neighbor 33.33.33.33 update-source dummy.0
+ address-family ipv4 unicast
+  network 0.0.0.0/0
+  neighbor 11.11.11.11 activate
+  neighbor 11.11.11.11 next-hop-self
+  neighbor 11.11.11.11 route-map DEFAULT-OUT out
+  neighbor 22.22.22.22 activate
+  neighbor 22.22.22.22 next-hop-self
+  neighbor 22.22.22.22 route-map DEFAULT-OUT out
+  neighbor 33.33.33.33 activate
+  neighbor 33.33.33.33 next-hop-self
+  neighbor 33.33.33.33 route-map DEFAULT-OUT out
+ exit-address-family
+exit
+end
+write memory
+```
+
+Prefix-list DEFAULT-ONLY разрешает только точный префикс 0.0.0.0/0. Route-map DEFAULT-OUT применяет его на выходе к каждому соседу. Update-source задаёт исходный интерфейс TCP-сессии BGP; next-hop-self задаёт локальный следующий узел при соответствующем анонсе. Network вводит существующий маршрут по умолчанию в локальную таблицу BGP; наличие маршрута не гарантирует доступность Интернета.
+
+<p align="center"><img src="images/module-B/04/gw-core-bgp-config.png" width="850" /></p>
+
+Проверяем текущую конфигурацию:
+
+```text
+show running-config
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-bgp-running-config.png" width="850" /></p>
+
+Проверяем таблицу BGP и соседей:
+
+```text
+show bgp ipv4 unicast summary
+show bgp ipv4 unicast
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-bgp-check.png" width="850" /></p>
+
+Подтверждены AS 64499, Router-ID 44.44.44.44, три настроенных соседа и локальный маршрут 0.0.0.0/0. Состояние всех трёх соседей Connect: сессии пока не установлены. Настройка GW-CORE сохранена; функциональная проверка обмена маршрутами, фильтров и соседства будет проведена после настройки GW-1, GW-2 и GW-3.
