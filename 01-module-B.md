@@ -969,3 +969,66 @@ ping 44.44.44.44
 <p align="center"><img src="images/module-B/04/gw-1-isis-check.png" width="850" /></p>
 
 Подтверждены соседство Level 2 UP с System-ID 0440.4404.4044 и ответы от 44.44.44.44. На снимке таблица IS-IS ещё пуста; повторно проверим её после сходимости. iBGP ещё не настроен.
+
+### GW-1 — настройка iBGP и проверка маршрутизации
+
+В AS 64499 создаём три соседства через loopback.0. От GW-CORE на данном этапе принимаем только маршрут по умолчанию. Позднее политики будут дополнены необходимыми PA/PI-префиксами.
+
+```text
+configure terminal
+ip prefix-list DEFAULT-ONLY seq 5 permit 0.0.0.0/0
+route-map DEFAULT-IN permit 10
+ match ip address prefix-list DEFAULT-ONLY
+exit
+router bgp 64499
+ bgp router-id 11.11.11.11
+ neighbor 44.44.44.44 remote-as 64499
+ neighbor 44.44.44.44 update-source loopback.0
+ neighbor 44.44.44.44 route-map DEFAULT-IN in
+ neighbor 22.22.22.22 remote-as 64499
+ neighbor 22.22.22.22 update-source loopback.0
+ neighbor 33.33.33.33 remote-as 64499
+ neighbor 33.33.33.33 update-source loopback.0
+exit
+end
+write memory
+```
+
+Prefix-list разрешает точный префикс 0.0.0.0/0; route-map применяет фильтр к входящим анонсам GW-CORE. Update-source задаёт исходный Loopback для TCP-сессии.
+
+<p align="center"><img src="images/module-B/04/gw-1-bgp-config.png" width="850" /></p>
+
+Проверяем BGP:
+
+```text
+show ip bgp summary
+show ip bgp
+show ip route bgp
+```
+
+<p align="center"><img src="images/module-B/04/gw-1-bgp-check.png" width="850" /></p>
+
+Установлена одна сессия с 44.44.44.44; получен один префикс. Остальные соседи ожидают настройки.
+
+```text
+show ip route
+show ip route isis
+ping 44.44.44.44
+```
+
+<p align="center"><img src="images/module-B/04/gw-1-routing-check.png" width="850" /></p>
+
+Маршрут B* 0.0.0.0/0 [200/0] через 44.44.44.44 установлен в RIB, рекурсивный следующий узел — 84.212.78.1. Маршрут до 44.44.44.44/32 получен по IS-IS L2. Проверка ICMP: два ответа, 0% потерь.
+
+На GW-CORE в vtysh проверяем:
+
+```text
+show isis neighbor
+show ip route isis
+show bgp ipv4 unicast summary
+show bgp ipv4 unicast neighbors 11.11.11.11 advertised-routes
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-gw-1-neighbor-check.png" width="850" /></p>
+
+Подтверждены соседство IS-IS UP, маршрут 11.11.11.11/32 и установленная BGP-сессия. GW-CORE анонсирует GW-1 ровно один маршрут — 0.0.0.0/0. На одном снимке наблюдались кратковременные изменения состояния te0; стабильность проверим после настройки всей магистрали. NAT ещё не настроен.
