@@ -1282,3 +1282,258 @@ GW-3:
 | GW-3 | 44.44.44.44 | 34.95.33.1 |
 
 На GW-2 и GW-3 подтверждены три Established-сессии на каждом и установленный маршрут B* 0.0.0.0/0 [200/0]. Все шесть уникальных iBGP-сессий подтверждены на этапе проверки. Пункт 2.7 выполнен; задание 2 закрыто для текущей магистральной конфигурации. При последующем добавлении клиентских префиксов повторно проверим фильтры. На GW-3 зафиксировано кратковременное переключение клиентского te1 DOWN/UP; проверка клиентского сегмента ещё предстоит. Доступ в Интернет клиентских сетей не подтверждён, NAT ещё не настроен.
+
+## Этап 5. PA-маршрутизация и NAT (пункты 4, 6)
+
+### Задание
+
+> 4. Настройка оптимальной адресации для клиентских маршрутизаторов и хостов из PA-диапазона 78.23.0.0/24 с учётом максимального количества полезных IPv4-адресов:
+> 4.1. COD-GW – 6 адресов;
+> 4.2. ZSPD-FW – 30 адресов;
+> 4.3. PROVIDER-GW - 62 адреса.
+>
+> 6. Настройка технологии трансляции адресов на устройствах:
+> 6.1. На GW-CORE обеспечьте трансляцию PA-диапазона 78.23.0.0/16 и PI-диапазона 212.78.93.0/24 для предоставления доступа в сеть Интернет;
+> 6.2. Использование технологии допускается только на COD-GW и GW-CORE;
+
+Участник работает внутри предоставленных ВМ; изменять конфигурацию гипервизора нельзя. Для адресации используем /24, для NAT — /16 согласно заданию.
+
+| Сегмент | Сеть | Полезных адресов | Шлюз |
+|---|---|---:|---|
+| COD | 78.23.0.96/29 | 6 | 78.23.0.97 |
+| ZSPD | 78.23.0.64/27 | 30 | 78.23.0.65 |
+| PROVIDER | 78.23.0.0/26 | 62 | 78.23.0.1 |
+
+### GW-1: анонс PA
+
+Prefix-list разрешает только точный локальный префикс, route-map ограничивает исходящие анонсы; network вводит сеть в BGP.
+
+```text
+enable
+configure terminal
+ip prefix-list PA-OUT seq 5 permit 78.23.0.96/29
+route-map PA-OUT permit 10
+ match ip address prefix-list PA-OUT
+exit
+router bgp 64499
+ network 78.23.0.96/29
+ neighbor 44.44.44.44 route-map PA-OUT out
+ neighbor 22.22.22.22 route-map PA-OUT out
+ neighbor 33.33.33.33 route-map PA-OUT out
+exit
+end
+write memory
+show ip bgp
+show ip prefix-list PA-OUT
+```
+
+<p align="center"><img src="images/module-B/06/gw-1-pa-bgp.png" width="850" /></p>
+
+### GW-2: анонс PA
+
+Prefix-list разрешает только точный локальный префикс, route-map ограничивает исходящие анонсы; network вводит сеть в BGP.
+
+```text
+enable
+configure terminal
+ip prefix-list PA-OUT seq 5 permit 78.23.0.64/27
+route-map PA-OUT permit 10
+ match ip address prefix-list PA-OUT
+exit
+router bgp 64499
+ network 78.23.0.64/27
+ neighbor 44.44.44.44 route-map PA-OUT out
+ neighbor 11.11.11.11 route-map PA-OUT out
+ neighbor 33.33.33.33 route-map PA-OUT out
+exit
+end
+write memory
+show ip bgp
+show ip prefix-list PA-OUT
+```
+
+<p align="center"><img src="images/module-B/06/gw-2-pa-bgp.png" width="850" /></p>
+
+### GW-3: анонс PA
+
+Prefix-list разрешает только точный локальный префикс, route-map ограничивает исходящие анонсы; network вводит сеть в BGP.
+
+```text
+enable
+configure terminal
+ip prefix-list PA-OUT seq 5 permit 78.23.0.0/26
+route-map PA-OUT permit 10
+ match ip address prefix-list PA-OUT
+exit
+router bgp 64499
+ network 78.23.0.0/26
+ neighbor 44.44.44.44 route-map PA-OUT out
+ neighbor 11.11.11.11 route-map PA-OUT out
+ neighbor 22.22.22.22 route-map PA-OUT out
+exit
+end
+write memory
+show ip bgp
+show ip prefix-list PA-OUT
+```
+
+<p align="center"><img src="images/module-B/06/gw-3-pa-bgp.png" width="850" /></p>
+
+### GW-CORE: входящие фильтры
+
+В vtysh разрешаем от каждого соседа только его PA-сеть. Фильтр DEFAULT-OUT сохраняем.
+
+```text
+configure terminal
+ip prefix-list GW1-IN seq 5 permit 78.23.0.96/29
+ip prefix-list GW2-IN seq 5 permit 78.23.0.64/27
+ip prefix-list GW3-IN seq 5 permit 78.23.0.0/26
+router bgp 64499
+ address-family ipv4 unicast
+  neighbor 11.11.11.11 prefix-list GW1-IN in
+  neighbor 22.22.22.22 prefix-list GW2-IN in
+  neighbor 33.33.33.33 prefix-list GW3-IN in
+ exit-address-family
+exit
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/06/gw-core-pa-bgp-config.png" width="850" /></p>
+
+
+Мягко обновляем входящие маршруты и проверяем RIB:
+
+```text
+clear bgp ipv4 unicast 11.11.11.11 soft in
+clear bgp ipv4 unicast 22.22.22.22 soft in
+clear bgp ipv4 unicast 33.33.33.33 soft in
+show bgp ipv4 unicast summary
+show bgp ipv4 unicast
+show ip route bgp
+```
+
+<p align="center"><img src="images/module-B/06/gw-core-pa-bgp-check.png" width="850" /></p>
+
+
+Получены три PA-префикса, по одному от каждого соседа. Позднее расширим фильтры для PI и необходимых OSPF-маршрутов.
+
+### GW-CORE: NAT через nftables
+
+Выходим из vtysh. Выполняем от root:
+
+```bash
+apt-get update
+apt-get install -y nftables
+nft list ruleset
+systemctl cat nftables
+```
+
+<p align="center"><img src="images/module-B/06/gw-core-nftables-service.png" width="850" /></p>
+
+
+На данном стенде исходный ruleset пуст, служба использует /etc/nftables/nftables.nft. Создаём отдельную таблицу NAT. Masquerade использует текущий DHCP-адрес ens18; правила ограничены исходящим внешним интерфейсом.
+
+```bash
+mkdir -p /etc/nftables
+cat > /etc/nftables/ssa-nat.nft <<'EOF'
+table ip ssa_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname "ens18" ip saddr 78.23.0.0/16 counter masquerade
+        oifname "ens18" ip saddr 212.78.93.0/24 counter masquerade
+    }
+}
+EOF
+nft -c -f /etc/nftables/ssa-nat.nft
+nft -f /etc/nftables/ssa-nat.nft
+cat /etc/nftables/ssa-nat.nft
+nft list table ip ssa_nat
+sysctl net.ipv4.ip_forward
+```
+
+<p align="center"><img src="images/module-B/06/gw-core-nat-config.png" width="850" /></p>
+
+
+### ZSPD-SW: временный VLAN для установки пакетов
+
+Создаём внутри гостевой ОС временный VLAN 17, без изменений PVE. IP 78.23.0.67 выбран для управления ZSPD-SW. Позднее переносим его в OVS.
+
+```bash
+ip link set ens18 up
+ip link add link ens18 name ens18.17 type vlan id 17
+ip link set ens18.17 up
+ip address add 78.23.0.67/27 dev ens18.17
+ip route replace default via 78.23.0.65
+ip -br a
+ip route
+ping -c 4 78.23.0.65
+ping -c 4 44.44.44.44
+```
+
+<p align="center"><img src="images/module-B/06/zspd-sw-vlan-check.png" width="850" /></p>
+
+
+До внешнего теста счётчики NAT нулевые:
+
+<p align="center"><img src="images/module-B/06/gw-core-nat-before-test.png" width="850" /></p>
+
+
+На ZSPD-SW проверяем внешний адрес:
+
+```bash
+ping -c 4 77.88.8.8
+```
+
+<p align="center"><img src="images/module-B/06/zspd-sw-internet-check.png" width="850" /></p>
+
+
+На GW-CORE:
+
+```bash
+nft list table ip ssa_nat
+```
+
+<p align="center"><img src="images/module-B/06/gw-core-nat-check.png" width="850" /></p>
+
+
+Получены 3 ответа из 3; счётчик PA увеличился. NAT-цепочка обрабатывает первый пакет отслеживаемого соединения, поэтому счётчик не обязан совпадать с числом ICMP-пакетов.
+
+### Постоянная загрузка NAT
+
+Сохраняем резервную копию и проверяем основной файл. На исходном стенде других действующих правил не было. Если имеются сторонние правила, сначала обеспечьте их сохранение: перезапуск службы может очистить весь ruleset.
+
+```bash
+cp -a /etc/nftables/nftables.nft /root/nftables.nft.bak
+cat /etc/nftables/nftables.nft
+```
+
+Если файл ещё не включает ssa-nat.nft напрямую или через маску, добавляем include один раз:
+
+```bash
+echo 'include "/etc/nftables/ssa-nat.nft"' >> /etc/nftables/nftables.nft
+nft -c -f /etc/nftables/nftables.nft
+```
+
+Только при успешной проверке:
+
+```bash
+nft delete table ip ssa_nat
+systemctl enable nftables
+systemctl restart nftables
+```
+
+<p align="center"><img src="images/module-B/06/gw-core-nat-persistent-config.png" width="850" /></p>
+
+
+```bash
+cat /etc/nftables/nftables.nft
+systemctl is-enabled nftables
+systemctl is-active nftables
+nft list table ip ssa_nat
+```
+
+<p align="center"><img src="images/module-B/06/gw-core-nat-persistent.png" width="850" /></p>
+
+
+После перезапуска службы пользователь подтвердил повторный успешный ping 77.88.8.8 с ZSPD-SW. Правила загружаются службой, автозагрузка включена. Полная перезагрузка ОС и NAT PI-диапазона ещё не проверены. DNS, постоянная коммутация и NAT на COD-GW остаются открытыми задачами.
