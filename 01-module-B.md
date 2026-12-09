@@ -592,3 +592,163 @@ sudo -n whoami
 Иллюстрация объединяет фрагменты реальных снимков успешных действий. Порядок команд в тексте оптимизирован по результатам проверки. Возвращаемся в root командой `exit`.
 
 > Если sudo возвращает Permission denied, проверьте `control sudo`, права /usr/bin/sudo и наличие wheel в выводе id после повторного входа. Не меняйте права исполняемого файла вручную.
+
+## Этап 2. Магистральная сеть провайдера (пункты 1.4, 1.5, 2)
+
+### Задание
+
+> 1.4. Настройте адресацию в соответствии с топологией и требованиями пунктов ниже:
+>
+> 1.4.1. Если в задании не указаны IP адреса для той или иной сети – настройте адресацию на ваше усмотрение.
+>
+> 1.4.2. В случае настройки адресации на ваше усмотрение не забудьте обеспечить доступ к устройству с использованием системы доменных имен.
+>
+> 1.4.3. Заказчик не будет заниматься аудитом инфраструктуры, и В СЛУЧАЕ НЕДОСТУПНОСТИ СЕРВИСА ИЛИ УСТРОЙСТВА ПО ДОМЕННОМУ ИМЕНИ, ЕГО ПРОВЕРКА ПРОИЗВЕДЕНА НЕ БУДЕТ.
+>
+> 1.5. Для доступа в интернет следует получить IP адрес по DHCP на устройстве GW-CORE.
+>
+> 2. Настройка обмена маршрутной информацией по протоколу BGP между маршрутизаторами GW-*:
+>
+> 2.1. В качестве ASN используйте 64499 (AS Провайдера);
+>
+> 2.2. Доступ в Интернет предоставляется через GW-CORE. Маршруты необходимо передавать по iBGP;
+>
+> 2.3. Используйте dummy/loopback интерфейсы для установления соседства по iBGP;
+>
+> 2.4. В качестве IGP используйте протокол IS-IS;
+>
+> 2.4.1. Используйте маршрутизацию в пределах одной зоны;
+>
+> 2.4.2. Используйте адреса dummy/loopback в качестве System-ID;
+>
+> 2.5. RID (router-id) BGP должен соответствовать адресу dummy/loopback интерфейса устройства, использующегося для обмена по iBGP;
+>
+> 2.6. Передавать все маршруты запрещено;
+>
+> 2.7. GW-1, GW-2 и GW-3 маршрут по умолчанию должны получать по BGP от GW-CORE.
+
+### Решение — GW-CORE (VMID 10002)
+
+Задания объединены для уменьшения количества переключений между устройствами. Пункты 1.2 и 1.3 завершим после организации доступа к репозиториям на остальных устройствах. Имя Ideco настроим после обеспечения доступа к его веб-интерфейсу.
+
+| Интерфейс | Адрес | Назначение |
+|---|---|---|
+| ens18 | DHCP | Интернет |
+| ens19 | 84.212.78.1/27 | GW-1 |
+| ens20 | 63.27.18.1/23 | GW-2 |
+| ens21 | 34.95.33.1/24 | GW-3 |
+| dummy.0 | 44.44.44.44/32 | Loopback, Router-ID |
+
+Выполняем в консоли GW-CORE от root. Сохраняем резервную копию сети и создаём каталоги ETCNet:
+
+```bash
+cp -a /etc/net /root/net-backup-$(date +%F-%H%M%S)
+mkdir -p /etc/net/ifaces/{ens18,ens19,ens20,ens21,dummy.0}
+```
+
+Настраиваем DHCP на внешнем интерфейсе:
+
+```bash
+cat > /etc/net/ifaces/ens18/options <<'EOF'
+TYPE=eth
+BOOTPROTO=dhcp
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+EOF
+```
+
+Создаём конфигурацию внутренних интерфейсов:
+
+```bash
+for iface in ens19 ens20 ens21; do
+cat > /etc/net/ifaces/$iface/options <<'EOF'
+TYPE=eth
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+EOF
+done
+echo '84.212.78.1/27' > /etc/net/ifaces/ens19/ipv4address
+echo '63.27.18.1/23' > /etc/net/ifaces/ens20/ipv4address
+echo '34.95.33.1/24' > /etc/net/ifaces/ens21/ipv4address
+```
+
+Создаём виртуальный интерфейс dummy.0:
+
+```bash
+cat > /etc/net/ifaces/dummy.0/options <<'EOF'
+TYPE=dummy
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+EOF
+echo '44.44.44.44/32' > /etc/net/ifaces/dummy.0/ipv4address
+```
+
+Проверяем файлы:
+
+```bash
+for iface in ens18 ens19 ens20 ens21 dummy.0; do
+    echo "========== $iface =========="
+    cat /etc/net/ifaces/$iface/options
+    if [ -f /etc/net/ifaces/$iface/ipv4address ]; then
+        cat /etc/net/ifaces/$iface/ipv4address
+    fi
+done
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-network-config.png" width="850" /></p>
+
+Верхний фрагмент иллюстрации содержит восстановленный пример команд; нижний — фактический вывод конфигурации.
+
+Включаем пересылку IPv4 в ETCNet. В проверенной конфигурации строка net.ipv4.ip_forward уже существует:
+
+```bash
+sed -i 's/^net\.ipv4\.ip_forward[[:space:]]*=.*/net.ipv4.ip_forward = 1/' /etc/net/sysctl.conf
+```
+
+Если строка отсутствует, добавьте её вручную. ETCNet при перезапуске сети применяет этот файл, поэтому одной настройки через /etc/sysctl.d недостаточно при наличии конфликтующего значения. Включаем и перезапускаем сеть:
+
+```bash
+systemctl enable network
+systemctl restart network
+grep 'net.ipv4.ip_forward' /etc/net/sysctl.conf
+ip -br a
+ip route
+sysctl net.ipv4.ip_forward
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-network-check.png" width="850" /></p>
+
+Команда sed добавлена в верхнюю часть изображения для пояснения; вывод проверки — оригинальный. После перезапуска IPv4 forwarding равен 1. Адрес и шлюз ens18 получены по DHCP: **не копируйте их из скриншота**, на другом стенде они могут отличаться.
+
+Проверяем Интернет и разрешение имён:
+
+```bash
+ping -c 4 77.88.8.8
+ping -c 4 ya.ru
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-internet.png" width="850" /></p>
+
+На стенде обе проверки прошли с 0% потерь. Устанавливаем FRRouting для реализации IS-IS и BGP:
+
+```bash
+apt-get update
+apt-get install -y frr
+sed -i 's/^bgpd=no/bgpd=yes/' /etc/frr/daemons
+sed -i 's/^isisd=no/isisd=yes/' /etc/frr/daemons
+systemctl enable --now frr
+systemctl restart frr
+rpm -q frr
+grep -E '^(bgpd|isisd)=' /etc/frr/daemons
+systemctl is-active frr
+vtysh -c "show version"
+```
+
+<p align="center"><img src="images/module-B/04/gw-core-frr-install.png" width="850" /></p>
+
+Подтверждена версия FRRouting 10.7.0-alt1, служба active, bgpd и isisd включены в файле конфигурации. Динамическая маршрутизация ещё не настроена.
