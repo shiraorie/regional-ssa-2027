@@ -866,3 +866,106 @@ show bgp ipv4 unicast
 <p align="center"><img src="images/module-B/04/gw-core-bgp-check.png" width="850" /></p>
 
 Подтверждены AS 64499, Router-ID 44.44.44.44, три настроенных соседа и локальный маршрут 0.0.0.0/0. Состояние всех трёх соседей Connect: сессии пока не установлены. Настройка GW-CORE сохранена; функциональная проверка обмена маршрутами, фильтров и соседства будет проведена после настройки GW-1, GW-2 и GW-3.
+
+### GW-1 (VMID 1002) — адресация и IS-IS
+
+На учебном стенде EcoRouterOS Rose. Перед настройкой проверяем физические порты командой `show port brief`: должны присутствовать два рабочих порта. При необходимости см. [подготовку стенда](00-stand.md).
+
+| Интерфейс | Порт | Адрес | Назначение |
+|---|---|---|---|
+| CORE | te0 | 84.212.78.10/27 | GW-CORE |
+| COD | te1 | 78.23.0.97/29 | COD-GW |
+| loopback.0 | — | 11.11.11.11/32 | Router-ID |
+
+Адрес CORE и Loopback предусмотрены топологией; адрес COD выбран при расчёте VLSM для шести полезных адресов (сеть 78.23.0.96/29). COD-GW получит 78.23.0.98/29.
+
+Создаём логические IP-интерфейсы:
+
+```text
+enable
+configure terminal
+interface CORE
+ description LINK-TO-GW-CORE
+ ip address 84.212.78.10/27
+exit
+interface COD
+ description LINK-TO-COD-GW
+ ip address 78.23.0.97/29
+exit
+interface loopback.0
+ ip address 11.11.11.11/32
+exit
+```
+
+<p align="center"><img src="images/module-B/04/gw-1-network-config.png" width="850" /></p>
+
+Привязываем логические интерфейсы к физическим портам через service-instance. На данном стенде используются te0 и te1; на другом стенде сверяем соответствие портов подключениям.
+
+```text
+port te0
+ service-instance CORE
+  encapsulation untagged
+  connect ip interface CORE
+ exit
+exit
+port te1
+ service-instance COD
+  encapsulation untagged
+  connect ip interface COD
+ exit
+exit
+end
+write memory
+```
+
+Encapsulation untagged выбирает нетегированный трафик. Connect ip interface связывает сервис с логическим L3-интерфейсом.
+
+<p align="center"><img src="images/module-B/04/gw-1-port-config.png" width="850" /></p>
+
+Проверяем:
+
+```text
+show port brief
+show interface
+ping 84.212.78.1
+```
+
+<p align="center"><img src="images/module-B/04/gw-1-network-check.png" width="850" /></p>
+
+Связность с GW-CORE подтверждена (3 из 4 ответов при первой проверке). Повторим тест при итоговой проверке. Связность с COD-GW пока не проверена.
+
+Настраиваем IS-IS в общей области 49.0001, L2, широкие метрики. Loopback пассивен, CORE — point-to-point; COD оставляем для OSPF.
+
+```text
+configure terminal
+router isis ISP
+ net 49.0001.0110.1101.1011.00
+ is-type level-2-only
+ metric-style wide
+ passive-interface loopback.0
+exit
+interface CORE
+ ip router isis ISP
+ isis circuit-type level-2-only
+ isis network point-to-point
+exit
+interface loopback.0
+ ip router isis ISP
+exit
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/04/gw-1-isis-config.png" width="850" /></p>
+
+Проверяем:
+
+```text
+show isis interface
+show ip route isis
+ping 44.44.44.44
+```
+
+<p align="center"><img src="images/module-B/04/gw-1-isis-check.png" width="850" /></p>
+
+Подтверждены соседство Level 2 UP с System-ID 0440.4404.4044 и ответы от 44.44.44.44. На снимке таблица IS-IS ещё пуста; повторно проверим её после сходимости. iBGP ещё не настроен.
