@@ -77,7 +77,7 @@ ip -br link
 | ens21 | vmbr5003 | GW-3 |
 
 Имена интерфейсов подтверждены на реальном стенде. <p align="center">
-  <img src="images/module-B/01/hostname-gw-core.png.png" width="700" />
+  <img src="images/module-B/01/hostname-gw-core.png" width="700" />
 </p>
 
 На снимке показано назначение имени. Итоговый вывод `hostnamectl --static` ещё необходимо зафиксировать.
@@ -251,3 +251,149 @@ ip -br link
 </p>
 
 Результат настройки имени подтверждается предоставленным снимком учебного стенда.
+
+### Настройка имён маршрутизаторов EcoRouterOS
+
+> На учебном стенде установлена EcoRouterOS Rose (14.01.2026), тогда как в конкурсном задании указана EcoRouterOS-Pesto. Приведённые команды проверены на Rose.
+
+Команда `enable` переводит маршрутизатор в привилегированный режим, `configure terminal` — в режим глобальной конфигурации. `hostname` задаёт короткое имя, `ip domain-name` — домен. Команда `end` возвращает в привилегированный режим, `write memory` сохраняет конфигурацию (сокращённая форма `wr mem` также проверена).
+
+#### GW-1 (VMID 1002)
+
+Открываем консоль маршрутизатора. Назначаем имя и домен:
+
+```text
+enable
+configure terminal
+hostname gw-1
+ip domain-name ssa.prof
+end
+write memory
+```
+
+Проверяем результат:
+
+```text
+show hostname
+show running-config | include domain-name
+```
+
+Ожидаемый вывод имени: `gw-1`. Строка домена: `ip domain-name ssa.prof`.
+
+<p align="center">
+  <img src="images/module-B/01/hostname-gw-1.png" width="700" />
+</p>
+
+На снимке подтверждены имя, домен и выполнение команды сохранения конфигурации без видимых ошибок. Совпадение загрузочной и текущей конфигураций проверим отдельно в задании 16.3.
+
+#### GW-2 (VMID 10001)
+
+Открываем консоль маршрутизатора. Назначаем имя и домен:
+
+```text
+enable
+configure terminal
+hostname gw-2
+ip domain-name ssa.prof
+end
+write memory
+```
+
+Проверяем результат:
+
+```text
+show hostname
+show running-config | include domain-name
+```
+
+Ожидаемый вывод имени: `gw-2`. Строка домена: `ip domain-name ssa.prof`.
+
+<p align="center">
+  <img src="images/module-B/01/hostname-gw-2.png" width="700" />
+</p>
+
+На снимке подтверждены имя, домен и выполнение команды сохранения конфигурации без видимых ошибок. Совпадение загрузочной и текущей конфигураций проверим отдельно в задании 16.3.
+
+#### GW-3 (VMID 10003)
+
+Открываем консоль маршрутизатора. Назначаем имя и домен:
+
+```text
+enable
+configure terminal
+hostname gw-3
+ip domain-name ssa.prof
+end
+write memory
+```
+
+Проверяем результат:
+
+```text
+show hostname
+show running-config | include domain-name
+```
+
+Ожидаемый вывод имени: `gw-3`. Строка домена: `ip domain-name ssa.prof`.
+
+<p align="center">
+  <img src="images/module-B/01/hostname-gw-3.png" width="700" />
+</p>
+
+На снимке подтверждены имя, домен и выполнение команды сохранения конфигурации без видимых ошибок. Совпадение загрузочной и текущей конфигураций проверим отдельно в задании 16.3.
+
+#### COD-GW (VMID 1001)
+
+Открываем консоль маршрутизатора. Назначаем имя и домен:
+
+```text
+enable
+configure terminal
+hostname cod-gw
+ip domain-name cod.ssa.prof
+end
+write memory
+```
+
+Проверяем результат:
+
+```text
+show hostname
+show running-config | include domain-name
+```
+
+Ожидаемый вывод имени: `cod-gw`. Строка домена: `ip domain-name cod.ssa.prof`.
+
+<p align="center">
+  <img src="images/module-B/01/hostname-cod-gw.png" width="700" />
+</p>
+
+На снимке подтверждены имя, домен и выполнение команды сохранения конфигурации без видимых ошибок. Совпадение загрузочной и текущей конфигураций проверим отдельно в задании 16.3.
+
+#### PROVIDER-GW (VMID 10004)
+
+Открываем консоль маршрутизатора. Назначаем имя и домен:
+
+```text
+enable
+configure terminal
+hostname provider-gw
+ip domain-name ssa.prof
+end
+write memory
+```
+
+Проверяем результат:
+
+```text
+show hostname
+show running-config | include domain-name
+```
+
+Ожидаемый вывод имени: `provider-gw`. Строка домена: `ip domain-name ssa.prof`.
+
+<p align="center">
+  <img src="images/module-B/01/hostname-provider-gw.png" width="700" />
+</p>
+
+На снимке подтверждены имя, домен и выполнение команды сохранения конфигурации без видимых ошибок. Совпадение загрузочной и текущей конфигураций проверим отдельно в задании 16.3.
