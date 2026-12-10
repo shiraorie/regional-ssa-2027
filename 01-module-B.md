@@ -2752,3 +2752,189 @@ chronyc sources -n
 <p align="center"><img src="images/module-B/03/provider-sw-final-check.png" width="850" /></p>
 
 Все четыре ping 3/3 без потерь; NTP снова выбран (^*). Локальная настройка PROVIDER-SW и сохранение после перезагрузки гостевой ОС подтверждены. Полное выключение ВМ с пересозданием TAP и автоматическое восстановление масок LACP гипервизора остаются отдельной проверкой организатора. Далее — административная настройка PROVIDER-GW.
+
+### 8.10. PROVIDER-GW: DNS
+
+```text
+enable
+configure terminal
+ip name-server 44.44.44.44
+ip domain-lookup
+ip domain-name ssa.prof
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/07/provider-gw-dns-config.png" width="850" /></p>
+
+```text
+ping gw-core.ssa.prof
+ping provider-sw.ssa.prof
+ping ya.ru
+```
+
+<p align="center"><img src="images/module-B/07/provider-gw-dns-check.png" width="850" /></p>
+
+Внутренние имена разрешаются корректно. Внешнее имя ya.ru разрешается в IPv6, для которого выход в Интернет не настроен. Команда ping ip ya.ru на Rose также выбирает IPv6.
+
+<p align="center"><img src="images/module-B/07/provider-gw-dns-ipv6-retry.png" width="850" /></p>
+
+```text
+ping 5.255.255.242
+ping 77.88.8.8
+ping gw-core.ssa.prof
+ping provider-sw.ssa.prof
+```
+
+<p align="center"><img src="images/module-B/07/provider-gw-ipv4-internet-check.png" width="850" /></p>
+
+Все четыре IPv4-теста успешны. Публичное PTR-имя для 78.23.0.3 не означает ошибку внутренней A-записи.
+
+### 8.11. PROVIDER-GW: NTP (9.2)
+
+```text
+configure terminal
+ntp server 44.44.44.44
+ntp timezone UTC+3
+end
+write memory
+show ntp ?
+show ntp timezone
+```
+
+<p align="center"><img src="images/module-B/09/provider-gw-ntp-config.png" width="850" /></p>
+
+```text
+show ntp status
+show ntp date
+show ntp timezone
+```
+
+<p align="center"><img src="images/module-B/09/provider-gw-ntp-check.png" width="850" /></p>
+
+Источник 44.44.44.44 выбран (* best), Stratum источника 5, NTPv4, Europe/Moscow.
+
+### 8.12. PROVIDER-GW: master и защищённое хранение паролей (1.2)
+
+Встроенная подсказка username master ? показывает <cr>. Команда ip ssh не поддерживается, настройка line vty под исходной учётной записью admin запрещена.
+
+<p align="center"><img src="images/module-B/01/provider-gw-cli-user-ssh-help.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/01/provider-gw-cli-global-help.png" width="850" /></p>
+
+Рабочий синтаксис создания пользователя:
+```text
+configure terminal
+username master
+password P@ssw0rd
+role admin
+exit
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/01/provider-gw-master-config.png" width="850" /></p>
+
+```text
+show running-config
+```
+
+<p align="center"><img src="images/module-B/01/provider-gw-running-config-1.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/03/provider-gw-running-config-2.png" width="850" /></p>
+
+
+### 8.13. PROVIDER-GW: SSH и профиль безопасности (1.3)
+
+На PROVIDER-SW первоначальный тест:
+```bash
+ssh -4 master@provider-gw.ssa.prof
+```
+
+<p align="center"><img src="images/module-B/01/provider-gw-ssh-before.png" width="850" /></p>
+
+Соединение зависает до запроса пароля. На маршрутизаторе:
+```text
+show security-profile
+show ip vrf
+```
+
+<p align="center"><img src="images/module-B/01/provider-gw-security-before.png" width="850" /></p>
+
+Стандартный профиль default запрещает TCP 22, TCP 23, TCP 161, UDP 22, UDP 23 и UDP 161. Создаём отдельный IPv4-профиль, разрешающий SSH и сохраняющий остальные запреты:
+```text
+configure terminal
+security-profile 1
+ rule 0 permit tcp any any eq 22
+ rule 1 deny tcp any any eq 23
+ rule 2 deny tcp any any eq 161
+ rule 3 deny udp any any eq 22
+ rule 4 deny udp any any eq 23
+ rule 5 deny udp any any eq 161
+exit
+security 1
+end
+```
+```text
+show security-profile
+show ip vrf
+```
+
+<p align="center"><img src="images/module-B/01/provider-gw-security-config.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/01/provider-gw-security-vrf-check.png" width="850" /></p>
+
+Профиль 1 назначен VRF default, завершающее permit any any any присутствует. IPv6-профиль не изменён. На COD-GW позднее понадобится UDP 161 для Zabbix (14.4.6.1), на остальных EcoRouter пока достаточно SSH. Доступ SSH разрешён с любых IPv4-адресов конкурсного стенда; при эксплуатации вне изолированной лаборатории следует ограничить источники.
+
+На PROVIDER-SW:
+```bash
+ssh -4 -o ConnectTimeout=10 master@provider-gw.ssa.prof
+```
+После проверки отпечатка и ввода конкурсного пароля:
+```text
+enable
+show ip interface brief
+show port brief
+configure terminal
+end
+```
+
+<p align="center"><img src="images/module-B/01/provider-gw-ssh-check.png" width="850" /></p>
+
+Подтверждён реальный удалённый вход под master с административными полномочиями. Проверка с COD-ADMIN ещё предстоит.
+
+Включаем защищённое хранение паролей:
+```text
+configure terminal
+service password-encryption
+end
+write memory
+show running-config
+show users localdb
+```
+
+<p align="center"><img src="images/module-B/01/provider-gw-password-encryption.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/01/provider-gw-users-localdb.png" width="850" /></p>
+
+Подтверждены service password-encryption и роль admin у master. Фактический формат хранимых паролей отдельно не отображён. Встроенный admin на PROVIDER-GW оставляем: пункт 1.2.5 требует его деактивации только на GW-1, GW-2, GW-3.
+
+### 8.14. Итоговая проверка PROVIDER-GW
+
+```text
+show port brief
+show lacp internal
+show ip interface brief
+show ip route
+show ntp status
+show ntp timezone
+write memory
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-final-check.png" width="850" /></p>
+
+Оба порта LACP UP и bndl, ISP up, маршруты присутствуют. NTP подтверждён отдельным скриншотом выше. В ходе работы наблюдались кратковременные изменения состояния линков; длительная проверка стабильности не проводилась. Контрольная перезагрузка PROVIDER-GW по решению автора руководства пропущена; сохранение после перезапуска отдельно не подтверждено. Все действия участника выполнены внутри ВМ. Следующий этап — административная настройка GW-1, GW-2 и GW-3.
