@@ -2146,3 +2146,78 @@ hostname -f
 
 
 Выходим командой exit. Учётная запись master и локальный SSH-тест подтверждены. Доступ с COD-ADMIN проверим после настройки COD. NTP и контрольная перезагрузка ZSPD-SW ещё предстоят.
+
+### 7.6. ZSPD-SW: синхронизация времени (пункт 9.2)
+
+> 9.2. Устройства PROVIDER-* и ZSPD-* должны синхронизировать время с GW-CORE:
+> 9.2.1. Используйте московский часовой пояс;
+> 9.2.2. Используйте chrony где это возможно.
+
+На ZSPD-SW от root настраиваем клиентский режим Chrony, отключаем прежние источники и серверные директивы:
+
+```bash
+timedatectl set-timezone Europe/Moscow
+cp -a /etc/chrony.conf /root/chrony.conf.bak
+control chrony client
+sed -i -E 's/^[[:space:]]*(pool|server|peer|local|allow)[[:space:]]/#&/' /etc/chrony.conf
+echo 'server 44.44.44.44 iburst' >> /etc/chrony.conf
+control chrony
+grep -Ev '^#|^$' /etc/chrony.conf
+```
+
+<p align="center"><img src="images/module-B/09/zspd-sw-ntp-config.png" width="850" /></p>
+
+
+```bash
+systemctl enable --now chronyd
+systemctl restart chronyd
+chronyc waitsync 30
+timedatectl
+chronyc sources -n -v
+chronyc tracking
+systemctl is-active chronyd
+systemctl is-enabled chronyd
+```
+
+<p align="center"><img src="images/module-B/09/zspd-sw-ntp-check.png" width="850" /></p>
+
+
+Источник 44.44.44.44 выбран (^*), его Stratum 5, локальный Stratum 6, Leap status Normal, System clock synchronized: yes. Часовой пояс Europe/Moscow, служба active и enabled. Подтверждена работа NTP GW-CORE с удалённого клиента.
+
+### 7.7. Контрольная перезагрузка ZSPD-SW
+
+Из консоли ВМ:
+
+```bash
+reboot
+```
+
+После загрузки входим от root:
+
+```bash
+uptime
+hostname -f
+ovs-vsctl show
+ip -br a
+ip route
+cat /etc/resolv.conf
+systemctl is-active openvswitch chronyd sshd
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-after-reboot.png" width="850" /></p>
+
+
+Мост ZSPD-SW, trunk ens18 VLAN 17, access ens19 VLAN 17, MGMT 78.23.0.67/27, маршрут по умолчанию через 78.23.0.65 и DNS 44.44.44.44 сохранились. Все три службы active.
+
+```bash
+ping -c 3 78.23.0.65
+ping -c 3 gw-core.ssa.prof
+ping -c 3 ya.ru
+dig @44.44.44.44 zspd-sw.ssa.prof A +short
+chronyc sources -n
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-final-check.png" width="850" /></p>
+
+
+Все три ping без потерь, DNS возвращает 78.23.0.67, источник NTP снова выбран (^*). Локальная настройка ZSPD-SW и сохранение конфигурации после перезагрузки подтверждены. Проверка передачи трафика через ens19 до ZSPD-FW и SSH с COD-ADMIN остаётся на последующие этапы. Следующий этап — PROVIDER-SW и PROVIDER-GW (VLAN 25 и LACP).
