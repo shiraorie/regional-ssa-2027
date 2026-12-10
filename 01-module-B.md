@@ -3448,3 +3448,210 @@ ping -4 -c 4 ya.ru
 ![cod-gw-nat-translations-check](images/module-B/06/cod-gw-nat-translations-check.png)
 
 NAT VLAN 10 проверен, VLAN 20 и отсутствие трансляции PUBLIC фактическим трафиком ещё не проверены. OVS на COD-SW-CORE пока не установлен.
+
+### 10.5. Постоянная конфигурация COD-SW-CORE
+
+На COD-SW-CORE от root. Временный VLAN уже обеспечивает Интернет. Гипервизор не изменяем.
+
+```bash
+apt-get update
+apt-get install -y openvswitch sudo openssh-server bind-utils
+systemctl daemon-reload
+systemctl enable --now openvswitch
+rpm -q openvswitch sudo openssh-server bind-utils
+systemctl is-active openvswitch
+systemctl is-enabled openvswitch
+ovs-vsctl --version
+ovs-vsctl show
+```
+
+
+![cod-sw-core-ovs-install](images/module-B/03/cod-sw-core-ovs-install.png)
+
+
+```bash
+cp -a /etc/net /root/net-backup-$(date +%F-%H%M%S)
+mkdir -p /etc/net/ifaces/{ens18,ens19,ens20,ens21,ens22,ens23,COD-SW-CORE,MGMT}
+for i in ens18 ens19 ens20 ens21 ens22 ens23; do
+cat > /etc/net/ifaces/$i/options <<'EOF'
+TYPE=eth
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+done
+cat > /etc/net/ifaces/COD-SW-CORE/options <<'EOF'
+TYPE=ovsbr
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+HOST='ens18 ens19 ens20 ens21 ens22 ens23'
+OVS_REMOVE=yes
+EOF
+```
+
+
+![cod-sw-core-etcnet-bridge-config](images/module-B/03/cod-sw-core-etcnet-bridge-config.png)
+
+Итоговый корректный сценарий VLAN:
+
+```bash
+cat > /etc/net/ifaces/COD-SW-CORE/ifup-post <<'EOF'
+#!/bin/sh
+ovs-vsctl set Port ens18 vlan_mode=trunk trunks=10,20,30
+ovs-vsctl set Port ens19 vlan_mode=access tag=10
+ovs-vsctl set Port ens20 vlan_mode=access tag=20
+ovs-vsctl set Port ens21 vlan_mode=access tag=10
+ovs-vsctl set Port ens22 vlan_mode=access tag=30
+ovs-vsctl set Port ens23 vlan_mode=access tag=10
+EOF
+chmod +x /etc/net/ifaces/COD-SW-CORE/ifup-post
+```
+
+
+![cod-sw-core-vlan-config-before-fix](images/module-B/03/cod-sw-core-vlan-config-before-fix.png)
+
+На исходном снимке была опечатка в строке ens21; выше приведён исправленный вариант.
+
+```bash
+cat > /etc/net/ifaces/MGMT/options <<'EOF'
+TYPE=ovsport
+BRIDGE=COD-SW-CORE
+VID=10
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+echo '192.168.10.2/24' > /etc/net/ifaces/MGMT/ipv4address
+echo 'default via 192.168.10.1' > /etc/net/ifaces/MGMT/ipv4route
+cat > /etc/net/ifaces/MGMT/resolv.conf <<'EOF'
+search cod.ssa.prof
+nameserver 44.44.44.44
+EOF
+```
+
+
+![cod-sw-core-mgmt-config](images/module-B/03/cod-sw-core-mgmt-config.png)
+
+
+![cod-sw-core-etcnet-config-check-before-fix](images/module-B/03/cod-sw-core-etcnet-config-check-before-fix.png)
+
+Применение из консоли ВМ:
+
+```bash
+ip link delete ens18.10
+systemctl restart network
+ovs-vsctl show
+ip -br a
+ip route
+cat /etc/resolv.conf
+```
+
+
+![cod-sw-core-ovs-config-before-fix](images/module-B/03/cod-sw-core-ovs-config-before-fix.png)
+
+
+```bash
+ping -c 3 192.168.10.1
+ping -c 3 78.23.0.97
+ping -c 3 44.44.44.44
+ping -c 3 77.88.8.8
+ping -4 -c 3 ya.ru
+```
+
+
+![cod-sw-core-ovs-connectivity](images/module-B/03/cod-sw-core-ovs-connectivity.png)
+
+Исправление опечатки ens21 без перезапуска сети:
+
+```bash
+sed -i '/ovs-vsctl set Port ens21/c\ovs-vsctl set Port ens21 vlan_mode=access tag=10' /etc/net/ifaces/COD-SW-CORE/ifup-post
+ovs-vsctl set Port ens21 vlan_mode=access tag=10
+cat /etc/net/ifaces/COD-SW-CORE/ifup-post
+ovs-vsctl --columns=name,vlan_mode,tag,trunks list Port
+```
+
+
+![cod-sw-core-vlan-fix](images/module-B/03/cod-sw-core-vlan-fix.png)
+
+### 10.6. COD-SW-CORE: master, sudo и SSH
+
+```bash
+id master >/dev/null 2>&1 || useradd -m -s /bin/bash master
+passwd master
+usermod -aG wheel master
+control sudo wheelonly
+chmod 0400 /etc/sudoers
+chmod 0400 /etc/sudoers.d/99-sudopw
+chown root:root /etc/sudoers.d/99-sudopw
+echo 'master ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers.d/99-master
+chown root:root /etc/sudoers.d/99-master
+```
+
+
+![cod-sw-core-master-config](images/module-B/03/cod-sw-core-master-config.png)
+
+
+```bash
+id master
+control sudo
+ls -l /etc/sudoers.d/
+visudo -c
+sudo -l -U master
+```
+
+
+![cod-sw-core-sudo-check](images/module-B/03/cod-sw-core-sudo-check.png)
+
+
+```bash
+systemctl enable --now sshd
+sshd -t
+sshd -T | grep -E '^(passwordauthentication|permitrootlogin|port|allowusers)'
+ssh -4 master@192.168.10.2
+```
+
+
+![cod-sw-core-sshd-config](images/module-B/03/cod-sw-core-sshd-config.png)
+
+Внутри SSH-сессии:
+
+```bash
+whoami
+sudo -k
+sudo whoami
+hostname -f
+exit
+```
+
+
+![cod-sw-core-ssh-check](images/module-B/03/cod-sw-core-ssh-check.png)
+
+
+```bash
+hostname -f
+ovs-vsctl show
+ip -br a
+ip route
+cat /etc/resolv.conf
+systemctl is-active openvswitch sshd
+systemctl is-enabled openvswitch sshd
+```
+
+
+![cod-sw-core-final-ovs-check](images/module-B/03/cod-sw-core-final-ovs-check.png)
+
+
+![cod-sw-core-final-network-check](images/module-B/03/cod-sw-core-final-network-check.png)
+
+Итог: OVS, VLAN, MGMT, Интернет, локальная SSH-авторизация и sudo подтверждены. Перезагрузка и подключение с другого устройства не проверялись. DNS временно 44.44.44.44; NAT VLAN 20 и PUBLIC ещё предстоит проверить.
