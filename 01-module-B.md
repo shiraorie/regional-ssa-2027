@@ -3092,3 +3092,359 @@ show users localdb
 <p align="center"><img src="images/module-B/01/gw-3-admin-deactivated.png" width="850" /></p>
 
 На всех трёх устройствах подтверждены admin (deactivated), роль admin у master и запись конфигурации. Повторный вход после деактивации, отдельная итоговая проверка BGP и перезагрузка по решению автора руководства не проводились. Фактический формат хранимых паролей отдельно не проверялся. Гипервизор не изменялся.
+
+## Этап 10. ЦОД: адресация, OSPF, eBGP и NAT
+
+### 10.1. Исходное состояние и адресация
+COD-GW: te0 и te1, COD-SW-CORE: ens18–ens23. Все изменения внутри ВМ.
+
+![cod-gw-network-before-1](images/module-B/05/cod-gw-network-before-1.png)
+
+![cod-gw-network-before-2](images/module-B/05/cod-gw-network-before-2.png)
+
+![cod-sw-core-network-before](images/module-B/03/cod-sw-core-network-before.png)
+
+На COD-GW:
+
+```text
+enable
+configure terminal
+interface ISP
+ description UPLINK-TO-GW-1
+ ip address 78.23.0.98/29
+exit
+interface COD
+ description VLAN-10-COD
+ ip address 192.168.10.1/24
+exit
+interface DATA
+ description VLAN-20-DATA
+ ip address 192.168.20.1/24
+exit
+interface PUBLIC
+ description VLAN-30-PUBLIC
+ ip address 212.78.93.1/24
+exit
+interface loopback.1
+ ip address 55.55.55.55/32
+exit
+end
+```
+
+
+![cod-gw-interfaces-create](images/module-B/05/cod-gw-interfaces-create.png)
+
+
+```text
+configure terminal
+port te0
+ description UPLINK-TO-GW-1
+ service-instance ISP
+  encapsulation untagged
+  connect ip interface ISP
+ exit
+exit
+end
+```
+
+
+![cod-gw-isp-config](images/module-B/05/cod-gw-isp-config.png)
+
+
+```text
+configure terminal
+port te1
+ description TRUNK-TO-COD-SW-CORE
+ service-instance COD
+  encapsulation dot1q 10
+  rewrite pop 1
+  connect ip interface COD
+ exit
+ service-instance DATA
+  encapsulation dot1q 20
+  rewrite pop 1
+  connect ip interface DATA
+ exit
+ service-instance PUBLIC
+  encapsulation dot1q 30
+  rewrite pop 1
+  connect ip interface PUBLIC
+ exit
+exit
+end
+write memory
+show port brief
+show ip interface brief
+show ip route
+ping 78.23.0.97
+```
+
+
+![cod-gw-trunk-config](images/module-B/05/cod-gw-trunk-config.png)
+
+![cod-gw-addressing-check](images/module-B/05/cod-gw-addressing-check.png)
+
+### 10.2. OSPF (5.3–5.5)
+На COD-GW:
+
+```text
+configure terminal
+router ospf 1
+ ospf router-id 55.55.55.55
+ passive-interface default
+ no passive-interface ISP
+ network 78.23.0.96 0.0.0.7 area 0
+ network 55.55.55.55 0.0.0.0 area 0
+exit
+end
+write memory
+show ip ospf
+show ip ospf interface
+```
+
+
+![cod-gw-ospf-config](images/module-B/05/cod-gw-ospf-config.png)
+
+![cod-gw-ospf-process](images/module-B/05/cod-gw-ospf-process.png)
+
+![cod-gw-ospf-interface](images/module-B/05/cod-gw-ospf-interface.png)
+
+На GW-1:
+
+```text
+configure terminal
+router ospf 1
+ ospf router-id 11.11.11.11
+ passive-interface default
+ no passive-interface COD
+ network 78.23.0.96 0.0.0.7 area 0
+ network 11.11.11.11 0.0.0.0 area 0
+exit
+end
+write memory
+```
+
+
+![gw-1-ospf-config](images/module-B/05/gw-1-ospf-config.png)
+
+![gw-1-ospf-initial-check](images/module-B/05/gw-1-ospf-initial-check.png)
+
+При первоначальном Broadcast соседство Full, но маршрут на GW-1 временно отсутствовал. Настроен P2P на обоих концах. На GW-1:
+
+```text
+configure terminal
+interface COD
+ ip ospf network point-to-point
+exit
+end
+write memory
+```
+
+
+![gw-1-ospf-p2p-config-reconstruction](images/module-B/05/gw-1-ospf-p2p-config-reconstruction.png)
+
+На COD-GW:
+
+```text
+configure terminal
+interface ISP
+ ip ospf network point-to-point
+exit
+end
+write memory
+```
+
+
+![cod-gw-ospf-p2p-config-reconstruction](images/module-B/05/cod-gw-ospf-p2p-config-reconstruction.png)
+
+Иллюстрации с суффиксом reconstruction — реконструкции по командам или текстовым выводам, не оригинальные снимки. Диагностика: show ip ospf database router, show ip route database. Получены оба /32; на GW-1 маршрут выбран и установлен в FIB. Точная причина первоначального отсутствия маршрута не установлена; наблюдались кратковременные падения физических портов.
+
+```text
+show ip ospf neighbor
+show ip route ospf
+```
+
+На GW-1 ping 55.55.55.55, на COD-GW ping 11.11.11.11. Оба успешны.
+
+![gw-1-ospf-final-check](images/module-B/05/gw-1-ospf-final-check.png)
+
+![cod-gw-ospf-final-check](images/module-B/05/cod-gw-ospf-final-check.png)
+
+### 10.3. eBGP и фильтрация (5.3.3, 5.4–5.6)
+COD-GW получает только default, анонсирует только PUBLIC. На COD-GW:
+
+```text
+configure terminal
+ip prefix-list DEFAULT-ONLY seq 5 permit 0.0.0.0/0
+ip prefix-list PUBLIC-ONLY seq 5 permit 212.78.93.0/24
+route-map ISP-IN permit 10
+ match ip address prefix-list DEFAULT-ONLY
+exit
+route-map ISP-OUT permit 10
+ match ip address prefix-list PUBLIC-ONLY
+exit
+end
+```
+
+
+![cod-gw-bgp-filters](images/module-B/05/cod-gw-bgp-filters.png)
+
+
+```text
+configure terminal
+router bgp 65005
+ bgp router-id 55.55.55.55
+ network 212.78.93.0/24
+ neighbor 11.11.11.11 remote-as 64499
+ neighbor 11.11.11.11 update-source loopback.1
+ neighbor 11.11.11.11 ebgp-multihop 2
+ neighbor 11.11.11.11 route-map ISP-IN in
+ neighbor 11.11.11.11 route-map ISP-OUT out
+exit
+end
+write memory
+```
+
+
+![cod-gw-ebgp-config](images/module-B/05/cod-gw-ebgp-config.png)
+
+На GW-1:
+
+```text
+configure terminal
+ip prefix-list COD-LOOPBACK seq 5 permit 55.55.55.55/32
+ip prefix-list COD-PUBLIC seq 5 permit 212.78.93.0/24
+route-map OSPF-TO-BGP permit 10
+ match ip address prefix-list COD-LOOPBACK
+exit
+route-map COD-IN permit 10
+ match ip address prefix-list COD-PUBLIC
+exit
+route-map COD-OUT permit 10
+ match ip address prefix-list DEFAULT-ONLY
+exit
+ip prefix-list PA-OUT seq 10 permit 55.55.55.55/32
+ip prefix-list PA-OUT seq 15 permit 212.78.93.0/24
+router bgp 64499
+ redistribute ospf route-map OSPF-TO-BGP
+ neighbor 55.55.55.55 remote-as 65005
+ neighbor 55.55.55.55 update-source loopback.0
+ neighbor 55.55.55.55 ebgp-multihop 2
+ neighbor 55.55.55.55 route-map COD-IN in
+ neighbor 55.55.55.55 route-map COD-OUT out
+ neighbor 44.44.44.44 next-hop-self
+ neighbor 22.22.22.22 next-hop-self
+ neighbor 33.33.33.33 next-hop-self
+exit
+end
+write memory
+```
+
+
+![gw-1-cod-ebgp-config](images/module-B/05/gw-1-cod-ebgp-config.png)
+
+На GW-CORE (vtysh):
+
+```text
+configure terminal
+ip prefix-list GW1-IN seq 10 permit 55.55.55.55/32
+ip prefix-list GW1-IN seq 15 permit 212.78.93.0/24
+end
+write memory
+clear bgp ipv4 unicast 11.11.11.11 soft in
+show ip prefix-list GW1-IN
+show bgp ipv4 unicast
+show ip route bgp
+```
+
+
+![gw-core-cod-bgp-config-reconstruction](images/module-B/05/gw-core-cod-bgp-config-reconstruction.png)
+
+![gw-core-cod-bgp-routes](images/module-B/05/gw-core-cod-bgp-routes.png)
+
+Проверка на GW-1 и COD-GW:
+
+```text
+show ip bgp summary
+show ip bgp
+show ip route
+```
+
+
+![gw-1-cod-bgp-check-reconstruction](images/module-B/05/gw-1-cod-bgp-check-reconstruction.png)
+
+![cod-gw-bgp-check-reconstruction](images/module-B/05/cod-gw-bgp-check-reconstruction.png)
+
+![cod-gw-internet-check](images/module-B/05/cod-gw-internet-check.png)
+
+Временная потеря IS-IS и iBGP GW-1 привела к исчезновению трёх префиксов на GW-CORE. Соседства восстановились без изменения конфигурации. Причина флапов физического канала не установлена.
+
+![gw-core-bgp-route-loss](images/module-B/05/gw-core-bgp-route-loss.png)
+
+![gw-core-bgp-neighbor-diagnostic](images/module-B/05/gw-core-bgp-neighbor-diagnostic.png)
+
+![gw-core-link-diagnostic](images/module-B/05/gw-core-link-diagnostic.png)
+
+Итог: на GW-CORE шесть префиксов BGP, три соседства, от GW-1 три префикса, PUBLIC с AS-PATH 65005. Частные подсети не анонсируются. На COD-GW default по eBGP, Интернет подтверждён.
+
+![gw-core-cod-bgp-final-check](images/module-B/05/gw-core-cod-bgp-final-check.png)
+
+### 10.4. NAT на COD-GW (6.2)
+
+```text
+configure terminal
+interface ISP
+ ip nat outside
+exit
+interface COD
+ ip nat inside
+exit
+interface DATA
+ ip nat inside
+exit
+ip nat pool COD-NAT 192.168.10.1-192.168.10.254
+ip nat pool DATA-NAT 192.168.20.1-192.168.20.254
+ip nat source dynamic inside pool COD-NAT overload interface ISP
+ip nat source dynamic inside pool DATA-NAT overload interface ISP
+end
+write memory
+show running-config
+show ip nat translations
+```
+
+
+![cod-gw-nat-config](images/module-B/06/cod-gw-nat-config.png)
+
+![cod-gw-nat-config-check-reconstruction](images/module-B/06/cod-gw-nat-config-check-reconstruction.png)
+
+PUBLIC не включён в NAT на COD-GW. В running-config правила отображаются как inside-to-outside. На COD-SW-CORE временная адресация для установки пакетов:
+```bash
+ip link set ens18 up
+ip link add link ens18 name ens18.10 type vlan id 10
+ip link set ens18.10 up
+ip address add 192.168.10.2/24 dev ens18.10
+ip route replace default via 192.168.10.1
+cat > /etc/resolv.conf <<'EOF'
+search cod.ssa.prof
+nameserver 44.44.44.44
+EOF
+ip -br a
+ip route
+ping -c 4 192.168.10.1
+ping -c 4 78.23.0.97
+ping -c 4 44.44.44.44
+ping -c 4 77.88.8.8
+ping -4 -c 4 ya.ru
+```
+
+![cod-sw-core-temporary-config](images/module-B/03/cod-sw-core-temporary-config.png)
+
+![cod-sw-core-temporary-network](images/module-B/03/cod-sw-core-temporary-network.png)
+
+![cod-sw-core-temporary-dns-check](images/module-B/03/cod-sw-core-temporary-dns-check.png)
+
+На COD-GW show ip nat translations подтверждает ICMP и UDP с 192.168.10.2 в 78.23.0.98. После истечения времени жизни записи таблица может быть пустой.
+
+![cod-gw-nat-translations-check](images/module-B/06/cod-gw-nat-translations-check.png)
+
+NAT VLAN 10 проверен, VLAN 20 и отсутствие трансляции PUBLIC фактическим трафиком ещё не проверены. OVS на COD-SW-CORE пока не установлен.
