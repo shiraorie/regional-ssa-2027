@@ -1537,3 +1537,180 @@ nft list table ip ssa_nat
 
 
 После перезапуска службы пользователь подтвердил повторный успешный ping 77.88.8.8 с ZSPD-SW. Правила загружаются службой, автозагрузка включена. Полная перезагрузка ОС и NAT PI-диапазона ещё не проверены. DNS, постоянная коммутация и NAT на COD-GW остаются открытыми задачами.
+
+## Этап 6. Инфраструктурные сервисы GW-CORE
+
+### 6.1. DNS (пункт 7.1)
+
+> 7.1. Настройте GW-CORE в качестве DNS сервера:
+> 7.1.1. DNS сервер должен быть доступен только по адресам 127.0.0.1 и dummy/loopback интерфейса;
+> 7.1.2. DNS-сервер должен обслуживать зону ssa.prof:
+> 7.1.2.1. Обеспечьте определение имён в соответствии с таблицей 8.
+> 7.1.3. В качестве DNS сервера пересылки используйте 77.88.8.8;
+> 7.1.4. Все устройства, где требуется выход Интернет и нет особых требований, должны использовать данный сервер в качестве основного DNS.
+
+На GW-CORE от root устанавливаем пакеты сразу для DNS, NTP и SSH:
+
+```bash
+apt-get update
+apt-get install -y bind bind-utils chrony openssh-server
+rpm -q bind bind-utils chrony openssh-server
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-services-install.png" width="850" /></p>
+
+
+Сохраняем конфигурацию и изучаем исходные файлы:
+
+```bash
+cp -a /etc/bind /root/bind-backup-$(date +%F-%H%M%S)
+ls -l /etc/bind/
+cat /etc/named.conf
+cat /etc/bind/options.conf
+cat /etc/bind/local.conf
+control bind-chroot
+nano /etc/bind/options.conf
+```
+
+В существующем блоке options заменяем соответствующие директивы (не дублируем их, остальные параметры сохраняем):
+
+```text
+listen-on { 127.0.0.1; 44.44.44.44; };
+listen-on-v6 { none; };
+recursion yes;
+forward only;
+forwarders { 77.88.8.8; };
+allow-query { any; };
+allow-recursion {
+    localhost;
+    78.23.0.0/16;
+    212.78.93.0/24;
+    192.168.10.0/24;
+    192.168.20.0/24;
+    84.212.78.0/27;
+    63.27.18.0/23;
+    34.95.33.0/24;
+    11.11.11.11;
+    22.22.22.22;
+    33.33.33.33;
+    55.55.55.55;
+};
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-options.png" width="850" /></p>
+
+
+listen-on ограничивает адреса прослушивания, forward only направляет внешние запросы указанному серверу, allow-recursion ограничивает рекурсию конкурсными сетями. При изменении плана адресации актуализируем ACL.
+
+### Создание зоны ssa.prof
+
+```bash
+grep -E 'directory' /etc/bind/options.conf
+ls -ld /var/lib/bind/zone
+cat > /var/lib/bind/zone/ssa.prof <<'EOF'
+$TTL 86400
+@ IN SOA gw-core.ssa.prof. root.ssa.prof. (
+    2026121001
+    3600
+    1800
+    604800
+    86400
+)
+@           IN NS gw-core.ssa.prof.
+gw-core     IN A 44.44.44.44
+gw-1        IN A 11.11.11.11
+gw-2        IN A 22.22.22.22
+gw-3        IN A 33.33.33.33
+cod-gw      IN A 55.55.55.55
+provider-gw IN A 78.23.0.2
+provider-sw IN A 78.23.0.3
+zspd-fw     IN A 78.23.0.66
+zspd-sw     IN A 78.23.0.67
+pub         IN A 212.78.93.2
+EOF
+cat >> /etc/bind/local.conf <<'EOF'
+
+zone "ssa.prof" {
+    type master;
+    file "ssa.prof";
+    allow-update { none; };
+};
+EOF
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-zone.png" width="850" /></p>
+
+
+Записи для ещё не настроенных устройств соответствуют плану адресации, но не подтверждают их доступность. При изменении адресов обновляем записи и увеличиваем serial SOA.
+
+### Проверка конфигурации и устранение ошибки RNDC
+
+```bash
+named-checkconf
+named-checkzone ssa.prof /var/lib/bind/zone/ssa.prof
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-rndc-error.png" width="850" /></p>
+
+
+На исходном стенде зона прошла проверку, но named-checkconf сообщил, что rndc-key должен содержать secret и algorithm. При такой ошибке генерируем новый ключ:
+
+```bash
+cp -a /etc/bind/rndc.key /root/rndc.key.bak
+rndc-confgen -a -c /etc/bind/rndc.key
+chown root:named /etc/bind/rndc.key
+chmod 640 /etc/bind/rndc.key
+named-checkconf
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-rndc-fix.png" width="850" /></p>
+
+
+Содержимое секретного ключа в отчёт не включаем. Если ключ уже исправен, повторная генерация не нужна.
+
+Проверяем расположение зоны и chroot:
+
+```bash
+ls -ld /etc/bind/zone /var/lib/bind/zone
+readlink -f /etc/bind/zone
+control bind-chroot
+ls -l /etc/bind/zone/ssa.prof
+named-checkconf -z
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-chroot-check.png" width="850" /></p>
+
+
+На ALT Server 11 /etc/bind/zone — символическая ссылка на /var/lib/bind/zone; chroot включён, зона загружается. Менять directory не требуется.
+
+### Запуск и проверка BIND
+
+Только после успешной проверки:
+
+```bash
+systemctl enable --now bind
+systemctl restart bind
+systemctl is-active bind
+systemctl is-enabled bind
+ss -lntup | grep ':53'
+rndc status
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-service.png" width="850" /></p>
+
+
+BIND active и enabled, TCP/UDP 53 прослушиваются только на 127.0.0.1 и 44.44.44.44. RNDC сообщает, что сервер работает.
+
+```bash
+dig @127.0.0.1 gw-core.ssa.prof +short
+dig @44.44.44.44 gw-1.ssa.prof +short
+dig @44.44.44.44 gw-2.ssa.prof +short
+dig @44.44.44.44 gw-3.ssa.prof +short
+dig @44.44.44.44 zspd-sw.ssa.prof +short
+dig @44.44.44.44 ya.ru +short
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-check.png" width="850" /></p>
+
+
+Локальные записи и внешнее разрешение проверены на GW-CORE. Пункты 7.1.1–7.1.3 настроены; проверка DNS с удалённого клиента и назначение DNS остальным устройствам (7.1.4) предстоят. NTP и SSH пока не настроены, пакеты установлены.
