@@ -2221,3 +2221,415 @@ chronyc sources -n
 
 
 Все три ping без потерь, DNS возвращает 78.23.0.67, источник NTP снова выбран (^*). Локальная настройка ZSPD-SW и сохранение конфигурации после перезагрузки подтверждены. Проверка передачи трафика через ens19 до ZSPD-FW и SSH с COD-ADMIN остаётся на последующие этапы. Следующий этап — PROVIDER-SW и PROVIDER-GW (VLAN 25 и LACP).
+
+## Этап 8. PROVIDER-SW и PROVIDER-GW: VLAN 25 и LACP
+
+> 3.3. PROVIDER-SW:
+> 3.3.1. Разрешите на магистральных каналах только используемые VLAN.
+> 3.4. Агрегируйте каналы между PROVIDER-GW и PROVIDER-SW.
+> 3.4.1. Используйте протокол LACP.
+> 3.4.2. Создайте интерфейс управления:
+> 3.4.2.1. Для интерфейса управления используйте сеть ISP (таблица 6).
+
+Все действия участника выполняются внутри ВМ. Гипервизор должен обеспечивать прозрачную передачу LACPDU; подготовка площадки описана отдельно в [00-stand.md](00-stand.md).
+
+| Узел | Интерфейс | Адрес |
+|---|---|---|
+| GW-3 | VLAN 25 | 78.23.0.1/26 |
+| PROVIDER-GW (10004) | ISP на ae.0, VLAN 25 | 78.23.0.2/26 |
+| PROVIDER-SW (10005) | MGMT, VLAN 25 | 78.23.0.3/26 |
+
+ens18 коммутатора подключён к GW-3; ens19 и ens20 — к te0 и te1 PROVIDER-GW соответственно. Шлюз 78.23.0.1, DNS и NTP 44.44.44.44.
+
+### 8.1. Подготовка PROVIDER-SW
+
+От root:
+
+```bash
+hostname -f
+ip -br a
+ip -br link
+ip route
+cat /etc/resolv.conf
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-network-before.png" width="850" /></p>
+
+
+Временный VLAN для установки пакетов, без изменения гипервизора:
+
+```bash
+ip link set ens18 up
+ip link add link ens18 name ens18.25 type vlan id 25
+ip link set ens18.25 up
+ip address add 78.23.0.3/26 dev ens18.25
+ip route replace default via 78.23.0.1
+cat > /etc/resolv.conf <<'EOF'
+search ssa.prof
+nameserver 44.44.44.44
+EOF
+ip -br a
+ip route
+ping -c 3 78.23.0.1
+ping -c 3 44.44.44.44
+ping -c 3 ya.ru
+```
+
+<p align="center"><img src="images/module-B/06/provider-sw-temporary-vlan.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/06/provider-sw-internet-check.png" width="850" /></p>
+
+
+Все три ping без потерь. При необходимости очищаем индексы APT (если нет других процессов APT), как на ZSPD-SW:
+
+```bash
+apt-get clean
+find /var/lib/apt/lists/ -type f ! -name lock -delete
+apt-get update
+apt-get install -y openvswitch sudo chrony openssh-server bind-utils
+systemctl daemon-reload
+systemctl enable --now openvswitch
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-packages-install.png" width="850" /></p>
+
+```bash
+rpm -q openvswitch sudo chrony openssh-server bind-utils
+systemctl is-active openvswitch
+systemctl is-enabled openvswitch
+ovs-vsctl show
+cat /etc/net/scripts/create-ovsbond
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-services-install.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/03/provider-sw-ovsbond-script.png" width="850" /></p>
+
+OVS 3.7.1. Скрипт ETCNet передаёт HOST, BRIDGE и OVS_OPTIONS в ovs-vsctl add-bond.
+
+На PROVIDER-GW проверяем исходное состояние:
+```text
+enable
+show port brief
+show ip interface brief
+show running-config
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-network-before.png" width="850" /></p>
+
+
+### 8.2. Постоянная конфигурация ETCNet
+
+На PROVIDER-SW из консоли root:
+
+```bash
+cp -a /etc/net /root/net-backup-$(date +%F-%H%M%S)
+mkdir -p /etc/net/ifaces/{ens18,ens19,ens20,PROVIDER-SW,MGMT,bond0}
+cat > /etc/net/ifaces/ens18/options <<'EOF'
+TYPE=eth
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+cp /etc/net/ifaces/ens18/options /etc/net/ifaces/ens19/options
+cp /etc/net/ifaces/ens18/options /etc/net/ifaces/ens20/options
+cat > /etc/net/ifaces/PROVIDER-SW/options <<'EOF'
+TYPE=ovsbr
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+HOST='ens18'
+OVS_REMOVE=yes
+EOF
+cat > /etc/net/ifaces/PROVIDER-SW/ifup-post <<'EOF'
+#!/bin/sh
+ovs-vsctl set Port ens18 vlan_mode=trunk trunks=25
+EOF
+chmod +x /etc/net/ifaces/PROVIDER-SW/ifup-post
+cat > /etc/net/ifaces/bond0/options <<'EOF'
+TYPE=ovsbond
+BRIDGE=PROVIDER-SW
+HOST='ens19 ens20'
+BOOTPROTO=static
+CONFIG_IPV4=no
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+OVS_OPTIONS='bond_mode=balance-tcp lacp=active other_config:lacp-time=fast vlan_mode=trunk trunks=25'
+EOF
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-etcnet-bond-create.png" width="850" /></p>
+
+В HOST моста включаем только ens18. Два остальных порта принадлежат bond0. balance-tcp обеспечивает распределение потоков, lacp=active — активное согласование, lacp-time=fast — быстрый обмен служебными кадрами. На обоих магистральных портах разрешён только VLAN 25.
+
+```bash
+cat > /etc/net/ifaces/MGMT/options <<'EOF'
+TYPE=ovsport
+BRIDGE=PROVIDER-SW
+VID=25
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+echo '78.23.0.3/26' > /etc/net/ifaces/MGMT/ipv4address
+echo 'default via 78.23.0.1' > /etc/net/ifaces/MGMT/ipv4route
+cat > /etc/net/ifaces/MGMT/resolv.conf <<'EOF'
+search ssa.prof
+nameserver 44.44.44.44
+EOF
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-mgmt-create.png" width="850" /></p>
+
+```bash
+cat /etc/net/ifaces/PROVIDER-SW/options
+cat /etc/net/ifaces/PROVIDER-SW/ifup-post
+cat /etc/net/ifaces/bond0/options
+cat /etc/net/ifaces/MGMT/options
+cat /etc/net/ifaces/MGMT/ipv4address
+cat /etc/net/ifaces/MGMT/ipv4route
+cat /etc/net/ifaces/MGMT/resolv.conf
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-etcnet-config.png" width="850" /></p>
+
+Применяем только из консоли ВМ:
+```bash
+ip link delete ens18.25
+systemctl restart network
+ovs-vsctl show
+ip -br a
+ip route
+cat /etc/resolv.conf
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-ovs-config.png" width="850" /></p>
+
+```bash
+ovs-vsctl list Port bond0
+ovs-appctl bond/show bond0
+ovs-appctl lacp/show bond0
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-lacp-before.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/03/provider-sw-lacp-before-detail.png" width="850" /></p>
+
+До согласования с маршрутизатором состояние configured/defaulted detached и may_enable false ожидаемо.
+
+### 8.3. PROVIDER-GW: настройка LACP и адресации
+
+В Rose команда port-channel в глобальной конфигурации не поддерживается. Подсказка port te0 → ? показывает group.
+
+<p align="center"><img src="images/module-B/03/provider-gw-port-channel-error.png" width="850" /></p>
+
+Рабочий синтаксис:
+```text
+enable
+configure terminal
+port ae.0
+ lacp enable
+ lacp mode active
+ lacp period fast
+exit
+port te0
+ group ae.0
+exit
+port te1
+ group ae.0
+exit
+end
+show port brief
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-config.png" width="850" /></p>
+
+```text
+configure terminal
+interface ISP
+ description UPLINK-TO-PROVIDER-SW
+ ip address 78.23.0.2/26
+exit
+port ae.0
+ service-instance ISP
+  encapsulation dot1q 25
+  rewrite pop 1
+  connect ip interface ISP
+ exit
+exit
+ip route 0.0.0.0/0 78.23.0.1
+end
+write memory
+show port brief
+show ip interface brief
+show ip route
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-network-config.png" width="850" /></p>
+
+
+### 8.4. Диагностика отсутствия LACP
+
+На исходном стенде физические порты UP, но LACP DOWN и ISP down; ping не проходит:
+
+<p align="center"><img src="images/module-B/03/provider-gw-connectivity-error.png" width="850" /></p>
+
+```text
+show counters lacp
+show lacp neighbor
+show lacp internal
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-diagnostic.png" width="850" /></p>
+
+На PROVIDER-SW:
+```bash
+ovs-appctl lacp/show bond0
+ovs-appctl bond/show bond0
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-lacp-diagnostic.png" width="850" /></p>
+
+При отсутствии tcpdump устанавливаем его:
+```bash
+rpm -q tcpdump
+apt-get install -y tcpdump
+timeout 15 tcpdump -Q out -eni ens19 'ether proto 0x8809'
+timeout 15 tcpdump -Q in -eni ens19 'ether proto 0x8809'
+timeout 15 tcpdump -Q out -eni ens20 'ether proto 0x8809'
+timeout 15 tcpdump -Q in -eni ens20 'ether proto 0x8809'
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-lacp-tcpdump.png" width="850" /></p>
+
+На нашем стенде обнаружен исходящий LACPDU на ens20, входящих кадров нет, счётчики EcoRouterOS нулевые. Причиной оказалась фильтрация служебных кадров виртуальными мостами PVE. Организатор разрешил их передачу (см. 00-stand.md). Участник не меняет гипервизор: при такой неисправности обращается к техническому эксперту.
+
+### 8.5. Проверка согласования и связности
+
+После устранения инфраструктурной проблемы, без замены гостевой конфигурации:
+```text
+show port brief
+show counters lacp
+show lacp neighbor
+show lacp internal
+show ip interface brief
+show ip route
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-negotiated.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/03/provider-gw-routes-up.png" width="850" /></p>
+
+Оба порта LACP UP, FA, bndl; счётчики 49/49 на каждом порту; ISP up, connected и default routes установлены.
+
+На PROVIDER-SW:
+```bash
+ovs-appctl bond/show bond0
+ovs-appctl lacp/show bond0
+ping -c 4 78.23.0.2
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-bond-negotiated.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/03/provider-sw-lacp-negotiated.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/03/provider-sw-ping-gw.png" width="850" /></p>
+
+Оба участника enabled, current attached, synchronized, collecting, distributing; lacp_status negotiated. Ping 4/4.
+На PROVIDER-GW (каждый ping остановить Ctrl+C):
+```text
+ping 78.23.0.3
+ping 78.23.0.1
+ping 44.44.44.44
+ping 77.88.8.8
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-connectivity.png" width="850" /></p>
+
+Все четыре теста без потерь, в том числе Интернет через GW-CORE.
+
+### 8.6. Проверка отказоустойчивости
+
+В консоли PROVIDER-GW отключаем только один порт:
+```text
+configure terminal
+port te0
+ shutdown
+exit
+end
+show port brief
+ping 78.23.0.3
+ping 44.44.44.44
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-disable-te0.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-failover-te0.png" width="850" /></p>
+
+ae.0 UP, ping 5/5 и 2/2. Восстанавливаем te0:
+```text
+configure terminal
+port te0
+ no shutdown
+exit
+end
+show port brief
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-enable-te0.png" width="850" /></p>
+
+Перед отключением второго порта обязательно убеждаемся, что te0 снова LACP UP (согласование занимает некоторое время).
+```text
+configure terminal
+port te1
+ shutdown
+exit
+end
+show port brief
+ping 78.23.0.3
+ping 44.44.44.44
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-failover-te1.png" width="850" /></p>
+
+ae.0 UP, оба ping 2/2. Восстанавливаем и сохраняем:
+```text
+configure terminal
+port te1
+ no shutdown
+exit
+end
+write memory
+show port brief
+show counters lacp
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-restored.png" width="850" /></p>
+
+После согласования:
+```text
+show port brief
+show lacp internal
+```
+
+<p align="center"><img src="images/module-B/03/provider-gw-lacp-final.png" width="850" /></p>
+
+Оба порта UP, FA, bndl, 0x3F. Отказоустойчивость подтверждена последовательными проверками связности после отключения каждого порта; непрерывный ping в момент переключения не проводился. Постоянство OVS после перезагрузки, административные учётные записи, SSH, NTP и DNS маршрутизатора ещё предстоят.
