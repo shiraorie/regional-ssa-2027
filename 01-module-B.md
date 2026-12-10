@@ -1826,3 +1826,213 @@ exit
 
 
 Подтверждены парольная аутентификация master, sudo без пароля и имя gw-core.ssa.prof. На стенде PermitRootLogin without-password оставлен без изменений: вход root по паролю запрещён. Локальный тест пройден; доступ по доменным именам с COD-ADMIN проверим после настройки сети COD. Скриншот SSH хранится в фактической папке загрузки 09.
+
+## Этап 7. ZSPD-SW: DNS и Open vSwitch
+
+> 3.2. ZSPD-SW:
+> 3.2.1. Разрешите на магистральных каналах только используемые VLAN;
+> 3.2.2. Создайте интерфейс управления:
+> 3.2.2.1. Для интерфейса управления используйте сеть ISP (таблица 7)
+
+Таблица 7 определяет ISP как VLAN 17. На ZSPD-SW (10006) используем ens18 как trunk VLAN 17 к GW-2, ens19 как access VLAN 17 к ZSPD-FW, MGMT как внутренний порт VLAN 17 с 78.23.0.67/27. Шлюз 78.23.0.65, DNS 44.44.44.44. Все действия выполняются внутри ВМ.
+
+### 7.1. Проверка временной связности и DNS
+
+```bash
+hostname -f
+ip -br a
+ip route
+ping -c 3 44.44.44.44
+ping -c 3 77.88.8.8
+cat /etc/resolv.conf
+```
+
+<p align="center"><img src="images/module-B/07/zspd-sw-connectivity-before.png" width="850" /></p>
+
+
+Временный VLAN ens18.17 настроен на предыдущем этапе. Первый тест GW-CORE показал одну потерю из трёх; последующие проверки успешны. Временно назначаем DNS до создания постоянного MGMT:
+
+```bash
+cp -a /etc/resolv.conf /root/resolv.conf.bak
+cat > /etc/resolv.conf <<'EOF'
+search ssa.prof
+nameserver 44.44.44.44
+EOF
+cat /etc/resolv.conf
+getent hosts gw-core.ssa.prof
+getent hosts gw-2.ssa.prof
+getent hosts zspd-sw.ssa.prof
+getent hosts ya.ru
+ping -c 3 gw-core.ssa.prof
+ping -c 3 ya.ru
+```
+
+<p align="center"><img src="images/module-B/07/zspd-sw-dns-check.png" width="850" /></p>
+
+
+Резолвинг и доступ в Интернет подтверждены. getent может возвращать локальные IPv6-адреса собственного имени; запись A проверяем позднее непосредственно через dig. resolv.conf управляется resolvconf, поэтому постоянные настройки помещаем в ETCNet.
+
+### 7.2. Установка пакетов
+
+```bash
+apt-get update
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-apt-error.png" width="850" /></p>
+
+
+Если возникает ошибка xz: Compressed data is corrupt, очищаем индексы и повторяем обновление (при отсутствии других работающих процессов APT):
+
+```bash
+apt-get clean
+find /var/lib/apt/lists/ -type f ! -name lock -delete
+apt-get update
+```
+
+После успешного обновления:
+
+```bash
+apt-get install -y openvswitch sudo chrony openssh-server bind-utils
+rpm -q openvswitch sudo chrony openssh-server bind-utils
+systemctl daemon-reload
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-services-install.png" width="850" /></p>
+
+
+```bash
+systemctl enable --now openvswitch
+systemctl is-active openvswitch
+systemctl is-enabled openvswitch
+ovs-vsctl --version
+ovs-vsctl show
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-ovs-install.png" width="850" /></p>
+
+
+OVS 3.7.1, служба active и enabled. Проверяем ETCNet:
+
+```bash
+ls -la /etc/net/ifaces/
+ls -la /etc/net/ifaces/ens18/
+ls -la /etc/net/ifaces/ens19/
+ls /etc/net/scripts/ | grep -Ei 'ovs|openvswitch'
+ip -br link
+ovs-vsctl show
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-network-before.png" width="850" /></p>
+
+
+Каталог ens19 отсутствует на исходном стенде; это нормально. Штатные скрипты ETCNet для OVS присутствуют.
+
+### 7.3. Постоянная конфигурация ETCNet
+
+Из консоли ВМ от root:
+
+```bash
+cp -a /etc/net /root/net-backup-$(date +%F-%H%M%S)
+mkdir -p /etc/net/ifaces/{ens18,ens19,ZSPD-SW,MGMT}
+cat > /etc/net/ifaces/ens18/options <<'EOF'
+TYPE=eth
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+cp /etc/net/ifaces/ens18/options /etc/net/ifaces/ens19/options
+cat > /etc/net/ifaces/ZSPD-SW/options <<'EOF'
+TYPE=ovsbr
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+HOST='ens18 ens19'
+OVS_REMOVE=yes
+EOF
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-etcnet-physical-config.png" width="850" /></p>
+
+
+Физические порты не имеют IPv4. HOST задаёт порты моста. OVS_REMOVE позволяет удалять мост при остановке интерфейса. VLAN-политика применяется через ifup-post при поднятии моста:
+
+```bash
+cat > /etc/net/ifaces/ZSPD-SW/ifup-post <<'EOF'
+#!/bin/sh
+ovs-vsctl set Port ens18 vlan_mode=trunk trunks=17
+ovs-vsctl set Port ens19 vlan_mode=access tag=17
+EOF
+chmod +x /etc/net/ifaces/ZSPD-SW/ifup-post
+cat > /etc/net/ifaces/MGMT/options <<'EOF'
+TYPE=ovsport
+BRIDGE=ZSPD-SW
+VID=17
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+echo '78.23.0.67/27' > /etc/net/ifaces/MGMT/ipv4address
+echo 'default via 78.23.0.65' > /etc/net/ifaces/MGMT/ipv4route
+cat > /etc/net/ifaces/MGMT/resolv.conf <<'EOF'
+search ssa.prof
+nameserver 44.44.44.44
+EOF
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-etcnet-vlan-mgmt-config.png" width="850" /></p>
+
+
+VID=17 назначает VLAN внутреннему порту; IP, маршрут и DNS сохраняются в штатных файлах интерфейса. Проверяем:
+
+```bash
+cat /etc/net/ifaces/ZSPD-SW/options
+cat /etc/net/ifaces/ZSPD-SW/ifup-post
+cat /etc/net/ifaces/MGMT/options
+cat /etc/net/ifaces/MGMT/ipv4address
+cat /etc/net/ifaces/MGMT/ipv4route
+cat /etc/net/ifaces/MGMT/resolv.conf
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-etcnet-config.png" width="850" /></p>
+
+
+### 7.4. Применение и проверка
+
+Только из консоли ВМ, не из SSH:
+
+```bash
+ip link delete ens18.17
+systemctl restart network
+ovs-vsctl show
+ip -br a
+ip route
+cat /etc/resolv.conf
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-ovs-config.png" width="850" /></p>
+
+
+Мост ZSPD-SW содержит ens18 trunks [17], ens19 tag 17, MGMT tag 17 type internal. Адрес и default route перенесены на MGMT; DNS сформирован resolvconf.
+
+```bash
+ping -c 3 78.23.0.65
+ping -c 3 44.44.44.44
+ping -c 3 77.88.8.8
+ping -c 3 ya.ru
+dig @44.44.44.44 zspd-sw.ssa.prof A +short
+dig @44.44.44.44 gw-core.ssa.prof A +short
+```
+
+<p align="center"><img src="images/module-B/03/zspd-sw-ovs-connectivity.png" width="850" /></p>
+
+
+Все четыре ping — без потерь, записи A соответствуют плану. Пункты 3.2.1 и 3.2.2 настроены, DNS с удалённого клиента подтверждён. Передача пользовательского трафика через ens19 будет проверена после настройки Ideco. Полная перезагрузка, master, SSH и NTP на ZSPD-SW ещё предстоят.
