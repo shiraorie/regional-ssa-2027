@@ -2938,3 +2938,61 @@ write memory
 <p align="center"><img src="images/module-B/03/provider-gw-final-check.png" width="850" /></p>
 
 Оба порта LACP UP и bndl, ISP up, маршруты присутствуют. NTP подтверждён отдельным скриншотом выше. В ходе работы наблюдались кратковременные изменения состояния линков; длительная проверка стабильности не проводилась. Контрольная перезагрузка PROVIDER-GW по решению автора руководства пропущена; сохранение после перезапуска отдельно не подтверждено. Все действия участника выполнены внутри ВМ. Следующий этап — административная настройка GW-1, GW-2 и GW-3.
+
+## Этап 9. Административная настройка GW-1, GW-2, GW-3
+
+### 9.1. GW-CORE: исправление системного DNS
+
+При проверке SSH по FQDN с GW-CORE получена ошибка Could not resolve hostname. BIND при этом работает: прямые запросы к 127.0.0.1 и 44.44.44.44 возвращают 11.11.11.11. Причина — системный resolv.conf использует внешний DNS 10.0.1.10, который не знает внутреннюю зону ssa.prof.
+
+Диагностика от root на GW-CORE:
+
+```bash
+cat /etc/resolv.conf
+systemctl is-active bind
+dig @127.0.0.1 gw-1.ssa.prof A +short
+dig @44.44.44.44 gw-1.ssa.prof A +short
+getent ahostsv4 gw-1.ssa.prof
+```
+
+Проверенное временное исправление:
+
+```bash
+cp -a /etc/resolv.conf /root/resolv.conf.bak
+cat > /etc/resolv.conf <<'EOF'
+search ssa.prof
+nameserver 127.0.0.1
+EOF
+```
+
+Проверка:
+
+```bash
+cat /etc/resolv.conf
+getent ahostsv4 gw-1.ssa.prof
+getent ahostsv4 gw-2.ssa.prof
+getent ahostsv4 gw-3.ssa.prof
+getent ahostsv4 ya.ru
+```
+
+Получены 11.11.11.11, 22.22.22.22, 33.33.33.33 и внешние IPv4-адреса ya.ru. SSH с GW-CORE под master по всем трём FQDN успешно установлен:
+
+```bash
+ssh -4 -o ConnectTimeout=10 master@gw-1.ssa.prof
+# После проверки входа: exit
+ssh -4 -o ConnectTimeout=10 master@gw-2.ssa.prof
+# После проверки входа: exit
+ssh -4 -o ConnectTimeout=10 master@gw-3.ssa.prof
+```
+
+На каждом маршрутизаторе подтверждена аутентификация, но вход в enable и режим конфигурации в этих сессиях пока не показан. Встроенный admin пока не деактивируем.
+
+Проверка ETCNet:
+
+```bash
+cat /etc/net/ifaces/ens18/options
+ls -la /etc/net/ifaces/ens18/
+cat /etc/net/ifaces/dummy.0/options
+```
+
+ens18 использует BOOTPROTO=dhcp, dummy.0 — static. /etc/resolv.conf генерируется resolvconf, поэтому ручная запись может быть перезаписана при обновлении DHCP-аренды. Постоянное закрепление локального DNS ещё не проверено; сетевые службы не перезапускались. Скриншоты этого подраздела будут добавлены после загрузки архива.
