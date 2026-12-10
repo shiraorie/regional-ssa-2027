@@ -2633,3 +2633,122 @@ show lacp internal
 <p align="center"><img src="images/module-B/03/provider-gw-lacp-final.png" width="850" /></p>
 
 Оба порта UP, FA, bndl, 0x3F. Отказоустойчивость подтверждена последовательными проверками связности после отключения каждого порта; непрерывный ping в момент переключения не проводился. Постоянство OVS после перезагрузки, административные учётные записи, SSH, NTP и DNS маршрутизатора ещё предстоят.
+
+### 8.7. PROVIDER-SW: административная учётная запись и SSH (1.2–1.3)
+
+На PROVIDER-SW от root:
+```bash
+id master >/dev/null 2>&1 || useradd -m -s /bin/bash master
+passwd master
+```
+Вводим конкурсный пароль P@ssw0rd дважды. Назначаем права с запросом пароля sudo, как на ZSPD-SW:
+```bash
+usermod -aG wheel master
+control sudo wheelonly
+chmod 0400 /etc/sudoers
+chmod 0400 /etc/sudoers.d/99-sudopw
+chown root:root /etc/sudoers.d/99-sudopw
+echo 'master ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers.d/99-master
+chown root:root /etc/sudoers.d/99-master
+```
+
+<p align="center"><img src="images/module-B/01/provider-sw-master-create.png" width="850" /></p>
+
+```bash
+id master
+control sudo
+ls -l /etc/sudoers.d/
+visudo -c
+sudo -l -U master
+```
+
+<p align="center"><img src="images/module-B/01/provider-sw-master-config.png" width="850" /></p>
+
+Все файлы parsed OK; предупреждение об unused User_Alias не препятствует работе. Правило PASSWD: ALL подтверждено.
+```bash
+systemctl enable --now sshd
+sshd -t
+sshd -T | grep -E '^(passwordauthentication|permitrootlogin|port|allowusers)'
+ssh -4 master@provider-sw.ssa.prof
+```
+При первом подключении проверяем отпечаток ключа и вводим пароль. В SSH-сессии последовательно:
+```bash
+whoami
+sudo -k
+sudo whoami
+hostname -f
+exit
+```
+
+<p align="center"><img src="images/module-B/01/provider-sw-ssh-check.png" width="850" /></p>
+
+Вход по IPv4 78.23.0.3 успешен, sudo возвращает root после ввода пароля. Проверка с COD-ADMIN предстоит.
+
+### 8.8. PROVIDER-SW: NTP (9.2)
+
+```bash
+timedatectl set-timezone Europe/Moscow
+cp -a /etc/chrony.conf /root/chrony.conf.bak
+control chrony client
+sed -i -E 's/^[[:space:]]*(pool|server|peer|local|allow)[[:space:]]/#&/' /etc/chrony.conf
+echo 'server 44.44.44.44 iburst' >> /etc/chrony.conf
+control chrony
+grep -Ev '^#|^$' /etc/chrony.conf
+```
+
+<p align="center"><img src="images/module-B/09/provider-sw-ntp-config.png" width="850" /></p>
+
+```bash
+systemctl enable --now chronyd
+systemctl restart chronyd
+chronyc waitsync 30
+timedatectl
+chronyc sources -n -v
+chronyc tracking
+systemctl is-active chronyd
+systemctl is-enabled chronyd
+```
+
+<p align="center"><img src="images/module-B/09/provider-sw-ntp-check.png" width="850" /></p>
+
+Источник 44.44.44.44 выбран (^*), Stratum источника 5, клиента 6, Leap status Normal, System clock synchronized yes, Europe/Moscow. Служба active и enabled.
+
+### 8.9. Контрольная перезагрузка PROVIDER-SW
+
+Из консоли гостевой ОС:
+```bash
+reboot
+```
+После загрузки:
+```bash
+uptime
+hostname -f
+ovs-vsctl show
+ip -br a
+ip route
+cat /etc/resolv.conf
+systemctl is-active openvswitch chronyd sshd
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-after-reboot.png" width="850" /></p>
+
+Мост PROVIDER-SW, trunk ens18 и bond0 VLAN 25, MGMT 78.23.0.3/26, шлюз 78.23.0.1 и DNS 44.44.44.44 сохранены; все три службы active.
+```bash
+ovs-appctl bond/show bond0
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-lacp-after-reboot.png" width="850" /></p>
+
+LACP negotiated, ens19 и ens20 enabled.
+```bash
+ping -c 3 78.23.0.2
+ping -c 3 78.23.0.1
+ping -c 3 gw-core.ssa.prof
+ping -c 3 ya.ru
+chronyc sources -n
+```
+
+<p align="center"><img src="images/module-B/03/provider-sw-final-check.png" width="850" /></p>
+
+Все четыре ping 3/3 без потерь; NTP снова выбран (^*). Локальная настройка PROVIDER-SW и сохранение после перезагрузки гостевой ОС подтверждены. Полное выключение ВМ с пересозданием TAP и автоматическое восстановление масок LACP гипервизора остаются отдельной проверкой организатора. Далее — административная настройка PROVIDER-GW.
