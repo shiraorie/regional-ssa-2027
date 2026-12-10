@@ -2036,3 +2036,113 @@ dig @44.44.44.44 gw-core.ssa.prof A +short
 
 
 Все четыре ping — без потерь, записи A соответствуют плану. Пункты 3.2.1 и 3.2.2 настроены, DNS с удалённого клиента подтверждён. Передача пользовательского трафика через ens19 будет проверена после настройки Ideco. Полная перезагрузка, master, SSH и NTP на ZSPD-SW ещё предстоят.
+
+### 7.5. ZSPD-SW: административная учётная запись и SSH (пункты 1.2, 1.3)
+
+> 1.2. На устройствах COD-*, GW-*, PROVIDER-*, ZSPD-SW добавьте административную учетную запись master с паролем P@ssw0rd.
+
+> 1.3. Обеспечьте административный доступ по протоколу SSH:
+> 1.3.1. Для доступа используйте доменные имена согласно таблице 8;
+> 1.3.2. Требуется возможность подключения к сетевым устройствам с COD-ADMIN:
+> 1.3.2.1. Используйте встроенную консоль (cmd);
+> 1.3.2.2. Используйте учётную запись master.
+
+На ZSPD-SW от root создаём пользователя (если отсутствует), устанавливаем пароль из задания и добавляем его в wheel:
+
+```bash
+id master >/dev/null 2>&1 || useradd -m -s /bin/bash master
+passwd master
+```
+
+Вводим конкурсный пароль дважды. Предупреждение о слабом пароле на стенде не помешало его установке; для реальных систем следует использовать уникальные стойкие пароли.
+
+```bash
+usermod -aG wheel master
+control sudo wheelonly
+```
+
+<p align="center"><img src="images/module-B/01/zspd-sw-master-create.png" width="850" /></p>
+
+
+```bash
+id master
+getent group wheel
+control sudo
+visudo -c
+```
+
+<p align="center"><img src="images/module-B/01/zspd-sw-sudo-error.png" width="850" /></p>
+
+
+На исходном стенде обнаружены некорректные права файла /etc/sudoers.d/99-sudopw (требуется режим 0400). Членства в wheel и режима wheelonly оказалось недостаточно для выдачи прав sudo.
+
+Промежуточная проверка SSH:
+
+```bash
+systemctl enable --now sshd
+sshd -t
+sshd -T | grep -E '^(passwordauthentication|permitrootlogin|port|allowusers)'
+ssh master@zspd-sw.ssa.prof
+```
+
+В сессии master:
+
+```bash
+whoami
+sudo whoami
+```
+
+<p align="center"><img src="images/module-B/01/zspd-sw-ssh-sudo-error.png" width="850" /></p>
+
+
+Вход по SSH успешен, но sudo сообщает master is not in the sudoers file. Первое локальное подключение по имени использовало IPv6 link-local; окончательный тест выполняем через IPv4.
+
+Выходим из SSH командой exit. От root в консоли исправляем права и явно выдаём master административные полномочия с запросом пароля (для ZSPD-SW выбран парольный режим, отдельного требования о режиме sudo для этого узла нет):
+
+```bash
+chmod 0400 /etc/sudoers
+chmod 0400 /etc/sudoers.d/99-sudopw
+chown root:root /etc/sudoers.d/99-sudopw
+echo 'master ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers.d/99-master
+chown root:root /etc/sudoers.d/99-master
+```
+
+<p align="center"><img src="images/module-B/01/zspd-sw-sudo-fix-config.png" width="850" /></p>
+
+
+```bash
+id master
+control sudo
+ls -l /etc/sudoers.d/
+visudo -c
+sudo -l -U master
+```
+
+<p align="center"><img src="images/module-B/01/zspd-sw-sudo-fix.png" width="850" /></p>
+
+
+Все три файла успешно проверены. Предупреждение unused User_Alias WHEEL_USERS не препятствует работе; sudo -l -U master показывает (ALL : ALL) PASSWD: ALL.
+
+Повторяем SSH по IPv4:
+
+```bash
+ssh -4 master@zspd-sw.ssa.prof
+```
+
+Вводим конкурсный пароль. Затем внутри SSH-сессии последовательно:
+
+```bash
+whoami
+sudo -k
+sudo whoami
+hostname -f
+```
+
+При запросе sudo вводим пароль master. Получены master, root и zspd-sw.ssa.prof.
+
+
+<p align="center"><img src="images/module-B/01/zspd-sw-ssh-check.png" width="850" /></p>
+
+
+Выходим командой exit. Учётная запись master и локальный SSH-тест подтверждены. Доступ с COD-ADMIN проверим после настройки COD. NTP и контрольная перезагрузка ZSPD-SW ещё предстоят.
