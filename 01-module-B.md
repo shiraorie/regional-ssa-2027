@@ -1714,3 +1714,115 @@ dig @44.44.44.44 ya.ru +short
 
 
 Локальные записи и внешнее разрешение проверены на GW-CORE. Пункты 7.1.1–7.1.3 настроены; проверка DNS с удалённого клиента и назначение DNS остальным устройствам (7.1.4) предстоят. NTP и SSH пока не настроены, пакеты установлены.
+
+### 6.2. NTP на GW-CORE (пункт 9.1)
+
+> 9.1. В качестве сервера времени должен выступать GW-CORE
+> 9.1.1. Используйте стратум 5;
+> 9.1.2. Используйте 127.0.0.1 в качестве внешнего сервера синхронизации времени;
+> 9.1.3. Используйте московский часовой пояс.
+
+Пакет chrony уже установлен на этапе DNS. От root на GW-CORE:
+
+```bash
+timedatectl set-timezone Europe/Moscow
+timedatectl
+```
+
+<p align="center"><img src="images/module-B/09/gw-core-ntp-timezone.png" width="850" /></p>
+
+
+Сохраняем исходную конфигурацию, включаем серверный режим ALT и отключаем штатные внешние источники:
+
+```bash
+cp -a /etc/chrony.conf /root/chrony.conf.bak
+control chrony server
+sed -i -E 's/^[[:space:]]*(pool|server|peer)[[:space:]]/#&/' /etc/chrony.conf
+nano /etc/chrony.conf
+```
+
+Добавляем или заменяем соответствующие директивы, остальные штатные параметры сохраняем:
+
+```text
+server 127.0.0.1
+local stratum 5
+allow 78.23.0.0/16
+allow 212.78.93.0/24
+allow 192.168.10.0/24
+allow 192.168.20.0/24
+allow 84.212.78.0/27
+allow 63.27.18.0/23
+allow 34.95.33.0/24
+allow 11.11.11.11
+allow 22.22.22.22
+allow 33.33.33.33
+allow 55.55.55.55
+```
+
+<p align="center"><img src="images/module-B/09/gw-core-ntp-config-edit.png" width="850" /></p>
+
+
+```bash
+control chrony
+grep -Ev '^#|^$' /etc/chrony.conf
+```
+
+<p align="center"><img src="images/module-B/09/gw-core-ntp-config.png" width="850" /></p>
+
+
+На промежуточном скриншоте видна штатная директива allow all; она будет удалена ниже для ограничения доступа.
+
+```bash
+systemctl enable --now chronyd
+systemctl restart chronyd
+systemctl is-active chronyd
+systemctl is-enabled chronyd
+timedatectl
+chronyc tracking
+chronyc sources -v
+ss -lunp | grep ':123'
+```
+
+<p align="center"><img src="images/module-B/09/gw-core-ntp-check.png" width="850" /></p>
+
+
+Служба active и enabled, часовой пояс Europe/Moscow, Stratum 5, Leap status Normal. Reference ID 7F7F0101 указывает на локальный режим. Адрес 127.0.0.1 указан по заданию, но не является независимым источником времени; local stratum 5 позволяет обслуживать клиентов автономно. System clock synchronized: no и недоступный localhost в sources не означают отказ локального NTP-сервера.
+
+Удаляем избыточную директиву и повторно проверяем:
+
+```bash
+sed -i -E '/^[[:space:]]*allow[[:space:]]+all[[:space:]]*$/d' /etc/chrony.conf
+systemctl restart chronyd
+grep -Ev '^#|^$' /etc/chrony.conf
+chronyc tracking
+```
+
+<p align="center"><img src="images/module-B/09/gw-core-ntp-final.png" width="850" /></p>
+
+
+Stratum 5 сохранён после изменения конфигурации. При изменении плана адресации актуализируем allow. Проверка синхронизации удалённого клиента предстоит.
+
+### 6.3. SSH на GW-CORE (часть пункта 1.3)
+
+Пользователь master и sudo без пароля уже настроены. Проверяем SSH:
+
+```bash
+systemctl enable --now sshd
+sshd -t
+sshd -T | grep -E '^(passwordauthentication|permitrootlogin|port|allowusers)'
+ssh master@44.44.44.44
+```
+
+При первом подключении проверяем отпечаток ключа сервера, подтверждаем его и вводим пароль master. В SSH-сессии:
+
+```bash
+whoami
+sudo -n whoami
+hostname -f
+exit
+```
+
+<p align="center"><img src="images/module-B/09/gw-core-ssh-check.png" width="850" /></p>
+
+
+Подтверждены парольная аутентификация master, sudo без пароля и имя gw-core.ssa.prof. На стенде PermitRootLogin without-password оставлен без изменений: вход root по паролю запрещён. Локальный тест пройден; доступ по доменным именам с COD-ADMIN проверим после настройки сети COD. Скриншот SSH хранится в фактической папке загрузки 09.
