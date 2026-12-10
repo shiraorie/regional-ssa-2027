@@ -2995,4 +2995,100 @@ ls -la /etc/net/ifaces/ens18/
 cat /etc/net/ifaces/dummy.0/options
 ```
 
-ens18 использует BOOTPROTO=dhcp, dummy.0 — static. /etc/resolv.conf генерируется resolvconf, поэтому ручная запись может быть перезаписана при обновлении DHCP-аренды. Постоянное закрепление локального DNS ещё не проверено; сетевые службы не перезапускались. Скриншоты этого подраздела будут добавлены после загрузки архива.
+ens18 использует BOOTPROTO=dhcp, dummy.0 — static. /etc/resolv.conf генерируется resolvconf, поэтому ручная запись может быть перезаписана при обновлении DHCP-аренды. Постоянное закрепление локального DNS ещё не проверено; сетевые службы не перезапускались. Скриншоты диагностики и исправления:
+
+<p align="center"><img src="images/module-B/07/gw-core-ssh-dns-error.png" width="850" /></p>
+
+<p align="center"><img src="images/module-B/07/gw-core-local-dns-error.png" width="850" /></p>
+
+<p align="center"><img src="images/module-B/07/gw-core-local-dns-config.png" width="850" /></p>
+
+<p align="center"><img src="images/module-B/07/gw-core-local-dns-fixed.png" width="850" /></p>
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-etcnet-check.png" width="850" /></p>
+
+
+<p align="center"><img src="images/module-B/01/gw-routers-ssh-check.png" width="850" /></p>
+
+
+### 9.2. GW-CORE: закрепление системного DNS
+
+```bash
+cat > /etc/net/ifaces/ens18/resolv.conf <<'EOF'
+search ssa.prof
+nameserver 127.0.0.1
+EOF
+ps -ef | grep -E '[d]hcpcd|[d]hclient'
+grep -RiE 'DHCP.*(DNS|RESOLV|ARGS)' /etc/net/options.d/
+```
+
+Подтверждён dhcpcd на ens18. Сохраняем резервную копию и отключаем обработчик DNS для этого интерфейса (однократно):
+```bash
+cp -a /etc/dhcpcd.conf /root/dhcpcd.conf.bak
+cat >> /etc/dhcpcd.conf <<'EOF'
+
+interface ens18
+nohook resolv.conf
+EOF
+tail -n 10 /etc/dhcpcd.conf
+cat /etc/net/ifaces/ens18/resolv.conf
+cat /etc/resolv.conf
+```
+
+<p align="center"><img src="images/module-B/07/gw-core-dns-persistent-config.png" width="850" /></p>
+
+Файлы настроены, текущий DNS работает. Перезапуск DHCP-клиента и проверка обновления аренды не проводились.
+
+### 9.3. GW-1, GW-2, GW-3: master, SSH и деактивация admin (1.2–1.3)
+
+На каждом маршрутизаторе из консоли:
+```text
+enable
+configure terminal
+service password-encryption
+username master
+ password P@ssw0rd
+ role admin
+exit
+ip name-server 44.44.44.44
+ip domain-lookup
+ip domain-name ssa.prof
+security-profile 1
+ rule 0 permit tcp any any eq 22
+ rule 1 deny tcp any any eq 23
+ rule 2 deny tcp any any eq 161
+ rule 3 deny udp any any eq 22
+ rule 4 deny udp any any eq 23
+ rule 5 deny udp any any eq 161
+exit
+security 1
+end
+write memory
+```
+
+<p align="center"><img src="images/module-B/01/gw-1-admin-config.png" width="850" /></p>
+
+<p align="center"><img src="images/module-B/01/gw-2-admin-config.png" width="850" /></p>
+
+<p align="center"><img src="images/module-B/01/gw-3-admin-config.png" width="850" /></p>
+
+Команды приняты на всех трёх маршрутизаторах. После исправления DNS на GW-CORE проверен вход под master по всем трём FQDN (см. 9.1). Перед отключением admin необходимо проверить доступ master к enable и configure terminal, сохраняя рабочую сессию.
+
+```text
+enable
+configure terminal
+username admin
+ deactivate
+exit
+end
+write memory
+show users localdb
+```
+
+<p align="center"><img src="images/module-B/01/gw-1-admin-deactivated.png" width="850" /></p>
+
+<p align="center"><img src="images/module-B/01/gw-2-admin-deactivated.png" width="850" /></p>
+
+<p align="center"><img src="images/module-B/01/gw-3-admin-deactivated.png" width="850" /></p>
+
+На всех трёх устройствах подтверждены admin (deactivated), роль admin у master и запись конфигурации. Повторный вход после деактивации, отдельная итоговая проверка BGP и перезагрузка по решению автора руководства не проводились. Фактический формат хранимых паролей отдельно не проверялся. Гипервизор не изменялся.
