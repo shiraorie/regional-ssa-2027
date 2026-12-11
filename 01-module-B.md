@@ -3933,4 +3933,10 @@ ls -ld /var/lib/bind/zone
 ls -la /var/lib/bind/zone
 ```
 
-Последние три снимка подготовлены отдельно к загрузке; ссылки добавляются после появления файлов в репозитории. На этом этапе настройка приостановлена.
+![Исходная конфигурация BIND](images/module-B/07/cod-srv-bind-default-config.png)
+
+![Штатные параметры BIND](images/module-B/07/cod-srv-bind-default-options.png)
+
+![Каталог зон BIND](images/module-B/07/cod-srv-bind-zone-directory.png)
+
+Штатная конфигурация подключает options.conf, rndc.conf и local.conf. DNS по умолчанию слушает loopback; каталог зон доступен через /etc/bind/zone. Подготовка завершена, пользовательские зоны и запуск службы ещё не проверены.
