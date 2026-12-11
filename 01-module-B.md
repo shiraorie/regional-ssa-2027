@@ -3655,3 +3655,108 @@ systemctl is-enabled openvswitch sshd
 ![cod-sw-core-final-network-check](images/module-B/03/cod-sw-core-final-network-check.png)
 
 Итог: OVS, VLAN, MGMT, Интернет, локальная SSH-авторизация и sudo подтверждены. Перезагрузка и подключение с другого устройства не проверялись. DNS временно 44.44.44.44; NAT VLAN 20 и PUBLIC ещё предстоит проверить.
+
+### 10.7. COD-GW: административный доступ, DNS и NTP
+На COD-GW:
+
+```text
+enable
+configure terminal
+service password-encryption
+username master
+ password <пароль из задания>
+ role admin
+exit
+ip name-server 44.44.44.44
+ip domain-lookup
+ip domain-name cod.ssa.prof
+end
+write memory
+```
+
+
+![cod-gw-master-dns-config](images/module-B/01/cod-gw-master-dns-config.png)
+
+DNS временный до развёртывания COD-SRV.
+
+```text
+configure terminal
+security-profile 1
+ rule 0 permit tcp any any eq 22
+ rule 1 deny tcp any any eq 23
+ rule 2 deny tcp any any eq 161
+ rule 3 deny udp any any eq 22
+ rule 4 deny udp any any eq 23
+ rule 5 deny udp any any eq 161
+exit
+security 1
+end
+write memory
+show security-profile
+show ip vrf
+```
+
+
+![cod-gw-security-profile-config](images/module-B/01/cod-gw-security-profile-config.png)
+
+![cod-gw-security-profile](images/module-B/01/cod-gw-security-profile.png)
+
+![cod-gw-security-vrf-check](images/module-B/01/cod-gw-security-vrf-check.png)
+
+
+```text
+configure terminal
+ntp server 44.44.44.44
+ntp timezone UTC+3
+end
+write memory
+show ntp status
+show ntp date
+show ntp timezone
+```
+
+
+![cod-gw-ntp-config-check](images/module-B/01/cod-gw-ntp-config-check.png)
+
+
+```text
+ping gw-core.ssa.prof
+ping provider-sw.ssa.prof
+ping 77.88.8.8
+```
+
+
+![cod-gw-dns-check](images/module-B/01/cod-gw-dns-check.png)
+
+На COD-SW-CORE:
+```bash
+ssh -4 -o ConnectTimeout=10 master@192.168.10.1
+```
+В SSH-сессии:
+
+```text
+enable
+show users localdb
+configure terminal
+end
+```
+
+
+![cod-gw-ssh-master-check](images/module-B/01/cod-gw-ssh-master-check.png)
+
+После проверки административной роли master:
+
+```text
+configure terminal
+username admin
+ deactivate
+exit
+end
+write memory
+show users localdb
+```
+
+
+![cod-gw-admin-deactivated](images/module-B/01/cod-gw-admin-deactivated.png)
+
+Итог: удалённый доступ master, административная роль, профиль безопасности, DNS, Интернет и NTP (источник stratum 5, Europe/Moscow) подтверждены. Повторный вход после деактивации admin и перезагрузка отдельно не проверялись. Пароль на иллюстрации является учётными данными учебного стенда; не использовать его в продуктивной инфраструктуре.
