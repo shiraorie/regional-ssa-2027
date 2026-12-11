@@ -4650,6 +4650,74 @@ tail -n 40 /var/log/kea/kea-dhcp-ddns.log
 11.12.2026 в 09:24:25 зафиксирован DHCP_DDNS_ADD_SUCCEEDED, Forward Change: yes, Reverse Change: yes. A и PTR подтверждены запросами клиента, ручного внесения записи не было. DHCP и DDNS выполнены. Доступ в Интернет с COD-ADMIN подтверждён; ping GW-CORE ранее не прошёл, но последующая SSH-аутентификация успешна. Перезагрузка не проводилась. NTP на COD-ADMIN, COD-SRV и COD-SW-CORE подтверждён на этапе 15.
 
 
+
+### 14.6. Дополнительно: отключение заставки и энергосбережения COD-ADMIN
+
+Необязательная настройка для удобства работы на изолированном конкурсном стенде. На обычной рабочей станции отключение автоматической блокировки нежелательно.
+
+На COD-ADMIN открыть локальный терминал графического сеанса MATE. Команды gsettings и xset выполняются от пользователя рабочего стола, на нашем стенде user, не от root и не через SSH.
+
+```bash
+whoami
+echo "$XDG_CURRENT_DESKTOP"
+echo "$DISPLAY"
+loginctl list-sessions
+
+gsettings set org.mate.screensaver idle-activation-enabled false
+gsettings set org.mate.screensaver lock-enabled false
+gsettings set org.mate.power-manager sleep-display-ac 0
+gsettings set org.mate.power-manager sleep-display-battery 0
+gsettings set org.mate.power-manager sleep-computer-ac 0
+gsettings set org.mate.power-manager sleep-computer-battery 0
+gsettings set org.mate.power-manager idle-dim-ac false
+gsettings set org.mate.power-manager idle-dim-battery false
+
+xset s off
+xset s noblank
+xset -dpms
+
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/disable-display-sleep.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Disable display sleep
+Exec=sh -c "xset s off; xset s noblank; xset -dpms"
+Terminal=false
+X-MATE-Autostart-enabled=true
+EOF
+```
+
+От root (либо с разрешением системной политики):
+
+```bash
+systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+```
+
+Проверка из графического сеанса:
+
+```bash
+gsettings list-recursively org.mate.screensaver | grep -E 'idle-activation-enabled|lock-enabled'
+gsettings list-recursively org.mate.power-manager | grep -E 'sleep-display|sleep-computer|idle-dim'
+xset q
+```
+
+Подтверждены idle-activation-enabled=false, lock-enabled=false, таймеры AC/battery=0, idle-dim=false, X11 timeout=0, DPMS Disabled, создание файла автозапуска и пяти масок systemd. На проверочном скриншоте таймер дисплея UPS ещё равен 600; при необходимости дополнительно выполнить gsettings set org.mate.power-manager sleep-display-ups 0 (пока не подтверждено). После повторного входа настройки ещё не проверялись.
+
+Для проверки масок:
+
+```bash
+systemctl is-enabled sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+```
+
+Для возврата возможности сна от root:
+
+```bash
+systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+```
+
+Оригинальные скриншоты подготовлены для загрузки: images/module-B/01/cod-admin-power-autostart-config.png и images/module-B/01/cod-admin-power-settings-check.png. Ссылки на изображения добавляются после подтверждения наличия файлов в репозитории.
+
+
 ## Этап 15. Дополнительная синхронизация времени устройств COD
 
 Пункт 9.2 требует синхронизацию PROVIDER-* и ZSPD-*. Для COD выполняем дополнительно перед настройкой сертификатов и сервисов. На COD-ADMIN, COD-SRV и COD-SW-CORE от root:
