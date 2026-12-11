@@ -4724,7 +4724,566 @@ systemctl is-enabled chronyd
 
 На всех трёх устройствах подтверждены Europe/Moscow, источник ^* 44.44.44.44 (stratum 5), локальный stratum 6, Leap status Normal, chronyd active/enabled. Перезагрузка не проводилась. Этап выполнен.
 
-## Этап 16. DATA — устройство хранения данных (в процессе)
+## Этап 16. DATA — устройство хранения данных (серверная часть выполнена)
+
+
+### 16.3. Исходная диагностика DATA
+
+На консоли DATA от root. Короткое имя data оставляем согласно пункту 1.1.4; DNS-имя data.cod.ssa.prof уже создано на COD-SRV.
+
+```bash
+hostname -f
+cat /etc/os-release
+ip -br a
+ip -br link
+ip route
+cat /etc/resolv.conf
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+cat /proc/mdstat
+rpm -q mdadm targetcli vsftpd chrony sudo openssh-server
+ls -la /etc/net/ifaces/
+```
+
+![data-network-before](images/module-B/04/data-network-before.png)
+
+![data-storage-before](images/module-B/11/data-storage-before.png)
+
+### 16.4–16.5. Адресация VLAN 20, DNS и связность
+
+На стенде интерфейс ens18. На конкурсе сначала сверить имя через ip -br link. Выполнять на локальной консоли, чтобы не потерять SSH при изменении сети.
+
+```bash
+cp -a /etc/net /root/net-backup-$(date +%F-%H%M%S)
+mkdir -p /etc/net/ifaces/ens18
+cat > /etc/net/ifaces/ens18/options <<'EOF'
+TYPE=eth
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+echo '192.168.20.2/24' > /etc/net/ifaces/ens18/ipv4address
+echo 'default via 192.168.20.1' > /etc/net/ifaces/ens18/ipv4route
+cat > /etc/net/ifaces/ens18/resolv.conf <<'EOF'
+search cod.ssa.prof
+nameserver 192.168.10.3
+EOF
+```
+
+![data-network-config](images/module-B/04/data-network-config.png)
+
+```bash
+cat /etc/net/ifaces/ens18/{options,ipv4address,ipv4route,resolv.conf}
+```
+
+![data-network-config-check](images/module-B/04/data-network-config-check.png)
+
+```bash
+systemctl restart network
+ip -br a
+ip route
+cat /etc/resolv.conf
+```
+
+![data-network-check](images/module-B/04/data-network-check.png)
+
+```bash
+ping -c 3 192.168.20.1
+ping -c 3 cod-srv.cod.ssa.prof
+ping -c 3 44.44.44.44
+ping -c 3 77.88.8.8
+ping -4 -c 3 ya.ru
+```
+
+![data-connectivity-check](images/module-B/04/data-connectivity-check.png)
+
+Все пять проверок без потерь; межвлановая связность и выход из VLAN 20 в Интернет подтверждены функционально.
+
+### 16.6. Пакеты и необязательная смена зеркала ALT
+
+Только при низкой скорости или недоступности штатного репозитория выполняем следующий блок. Ветка p11 сохраняется. При нормальной скорости пропустить смену зеркала.
+
+```bash
+cp -a /etc/apt /root/apt-backup-$(date +%F-%H%M%S)
+find /etc/apt -type f -name '*.list' -exec sed -i -E 's|https?://ftp\.altlinux\.org(/pub/distributions/ALTLinux)?|http://mirror.yandex.ru/altlinux|g' {} +
+apt-repo list
+time apt-get update
+```
+
+![data-apt-mirror-update](images/module-B/11/data-apt-mirror-update.png)
+
+57,1 МБ за 1 мин 45 с, средняя скорость 543 КБ/с; полное обновление индексов 4 мин 5 с. В случае нормальной скорости достаточно обычного apt-get update.
+
+```bash
+apt-get install -y mdadm targetcli vsftpd chrony sudo openssh-server bind-utils
+rpm -q mdadm targetcli vsftpd chrony sudo openssh-server bind-utils
+```
+
+![data-packages-install](images/module-B/11/data-packages-install.png)
+
+### 16.7–16.8. Проверка DNS
+
+```bash
+dig data.cod.ssa.prof A +short
+dig -x 192.168.20.2 +short
+dig ya.ru +short
+```
+
+![data-dns-check](images/module-B/07/data-dns-check.png)
+
+```bash
+dig @192.168.10.3 data.cod.ssa.prof A
+dig @192.168.10.3 -x 192.168.20.2 +short
+getent hosts data.cod.ssa.prof
+```
+
+![data-dns-final-check](images/module-B/07/data-dns-final-check.png)
+
+A = 192.168.20.2, PTR = data.cod.ssa.prof, системное разрешение подтверждено.
+
+### 16.9. Master и sudo
+
+```bash
+id master >/dev/null 2>&1 || useradd -m -s /bin/bash master
+passwd master
+usermod -aG wheel master
+control sudo wheelonly
+```
+
+Пароль согласно заданию.
+
+![data-master-create](images/module-B/01/data-master-create.png)
+
+```bash
+mkdir -p /etc/sudoers.d
+echo 'master ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/99-master
+chown root:root /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers
+visudo -c
+```
+
+![data-sudo-config](images/module-B/01/data-sudo-config.png)
+
+На p11 после control sudo wheelonly возможно предупреждение о правах 99-sudopw. Если файл существует, исправляем до итоговой проверки:
+
+```bash
+if [ -f /etc/sudoers.d/99-sudopw ]; then
+    chown root:root /etc/sudoers.d/99-sudopw
+    chmod 0400 /etc/sudoers.d/99-sudopw
+fi
+visudo -c
+```
+
+![data-sudo-permissions-fix](images/module-B/01/data-sudo-permissions-fix.png)
+
+```bash
+id master
+control sudo
+ls -l /etc/sudoers.d/
+visudo -c
+sudo -l -U master
+```
+
+![data-master-sudo-check](images/module-B/01/data-master-sudo-check.png)
+
+```bash
+su - master
+sudo -k
+sudo whoami
+```
+
+![data-master-sudo-test](images/module-B/01/data-master-sudo-test.png)
+
+Получен root после ввода пароля. Предупреждение unused User_Alias не препятствует работе. Выходим из оболочки master командой exit.
+
+### 16.10. SSH
+
+```bash
+sshd -t && systemctl enable --now sshd
+systemctl is-active sshd
+systemctl is-enabled sshd
+sshd -T | grep -E '^(port|permitrootlogin|passwordauthentication) '
+ss -lntp | grep ':22'
+```
+
+![data-ssh-config-check](images/module-B/01/data-ssh-config-check.png)
+
+На COD-ADMIN:
+
+```bash
+ssh master@data.cod.ssa.prof
+sudo -i
+whoami
+hostname
+ip -br a
+```
+
+![data-ssh-remote-sudo-check](images/module-B/01/data-ssh-remote-sudo-check.png)
+
+Удалённая аутентификация и повышение привилегий подтверждены.
+
+### 16.11. Дополнительная синхронизация времени
+
+На DATA от root:
+
+```bash
+timedatectl set-timezone Europe/Moscow
+cp -a /etc/chrony.conf /root/chrony.conf.bak
+control chrony client
+sed -i -E 's/^[[:space:]]*(pool|server|peer|local|allow)[[:space:]]/#&/' /etc/chrony.conf
+echo 'server 44.44.44.44 iburst' >> /etc/chrony.conf
+systemctl enable --now chronyd
+systemctl restart chronyd
+chronyc waitsync 30
+```
+
+![data-ntp-config](images/module-B/09/data-ntp-config.png)
+
+```bash
+control chrony
+grep -Ev '^#|^ (пункты 11.1–11.3)
+
+> 11.1. Используйте хост DATA;
+>
+> 11.2. Добавьте 2 дополнительных диска по 10 ГБ к хосту DATA;
+>
+> 11.3. Диски сгруппируйте в исполнении RAID 0;
+
+> [!CAUTION]
+> **Имена дисков на каждом стенде могут отличаться!** Нельзя копировать команду создания RAID без предварительной проверки. На нашем стенде системный диск — /dev/sdc (20 ГБ, разделы swap и ext4, смонтированный в /), дополнительные диски — /dev/sda и /dev/sdb (по 10 ГБ). На другом стенде системным может оказаться /dev/sda или /dev/sdb. Сверьте размер, тип, разделы, точки монтирования, модель и серийный номер (если доступен). Не используйте системный диск, его разделы, занятые диски и носители с необходимыми данными. Имена в команде ниже — пример для проверенного учебного стенда, а не универсальные значения. После перезагрузки имена также могут измениться. Конфигурацию массива сохраняйте по UUID.
+
+```bash
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL
+findmnt /
+ls -l /dev/disk/by-id/
+cat /proc/mdstat
+# Только после определения двух дополнительных дисков; здесь sda и sdb — пример:
+wipefs -n /dev/sda /dev/sdb
+mdadm --examine /dev/sda /dev/sdb
+```
+
+![data-disks-preflight](images/module-B/11/data-disks-preflight.png)
+
+![data-raid0-preflight](images/module-B/11/data-raid0-preflight.png)
+
+На нашем стенде два дополнительных диска уже предоставлены организатором, сигнатуры и метаданные RAID не обнаружены. Только после проверки фактических имён выполняем от root на DATA:
+
+```bash
+mdadm --create /dev/md0 --level=0 --raid-devices=2 --metadata=1.2 /dev/sda /dev/sdb
+cat /proc/mdstat
+mdadm --detail /dev/md0
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+```
+
+![data-raid0-create-check](images/module-B/11/data-raid0-create-check.png)
+
+Подтверждены RAID 0, 19.98 GiB, два активных диска, Failed Devices 0, State clean, chunk 512 KiB. Файловую систему не создаём: массив предназначен для блочного хранилища iSCSI.
+
+```bash
+if [ -f /etc/mdadm.conf ]; then
+    cp -a /etc/mdadm.conf /root/mdadm.conf.bak
+fi
+ARRAY_LINE="$(mdadm --detail --scan /dev/md0)"
+if [ -n "$ARRAY_LINE" ]; then
+    grep -Fxq "$ARRAY_LINE" /etc/mdadm.conf 2>/dev/null || echo "$ARRAY_LINE" >> /etc/mdadm.conf
+fi
+mdadm --detail --scan
+cat /etc/mdadm.conf
+```
+
+![data-raid0-persistent-config](images/module-B/11/data-raid0-persistent-config.png)
+
+Запись ARRAY с UUID подтверждена. Восстановление после перезагрузки подтверждено в 16.16.
+
+
+### 16.14. iSCSI (пункты 11.4–11.4.1)
+
+> 11.4. Используйте протокол iSCSI:
+>
+> 11.4.1. Используйте имя цели iqn.2026-<ТЕКУЩИЙ_МЕСЯЦ>.prof.ssa.cod:data
+
+> [!IMPORTANT]
+> Месяц в IQN цели выбирается согласно конкурсному заданию. На стенде в декабре 2026 года использован 12. Не копируйте месяц автоматически. Год 2026 указан в самом задании.
+
+На DATA (192.168.20.2) от root, после создания RAID 0 и установки targetcli:
+
+![data-iscsi-before](images/module-B/11/data-iscsi-before.png)
+
+```bash
+targetcli ls
+targetcli /backstores/block create name=data dev=/dev/md0
+targetcli /backstores/block ls
+targetcli /iscsi create iqn.2026-12.prof.ssa.cod:data
+targetcli /iscsi ls
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/luns create /backstores/block/data
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/luns ls
+```
+
+![data-iscsi-backstore-create](images/module-B/11/data-iscsi-backstore-create.png)
+
+![data-iscsi-target-create](images/module-B/11/data-iscsi-target-create.png)
+
+![data-iscsi-lun-create](images/module-B/11/data-iscsi-lun-create.png)
+
+Проверяем автоматически созданный портал:
+
+```bash
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
+```
+
+![data-iscsi-portal-error](images/module-B/11/data-iscsi-portal-error.png)
+
+На targetcli 3.0.2 был создан [::0]:3260. Попытка удалить 0.0.0.0 завершилась No such NetworkPortal, а создание конкретного IPv4-портала при существующем wildcard — Invalid argument. Удаляем фактически существующий портал (если на другом стенде отображается 0.0.0.0, используем его вместо ::0):
+
+```bash
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals delete ::0 3260
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals create 192.168.20.2 3260
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
+ss -lntp | grep ':3260'
+```
+
+![data-iscsi-portal-fix](images/module-B/11/data-iscsi-portal-fix.png)
+
+> [!CAUTION]
+> **IQN инициатора на конкурсном стенде будет отличаться.** Его нужно получить непосредственно на NODE, а не на DATA. Не копируйте лабораторный IQN из примера. На NODE от root выполните:
+
+```bash
+cat /etc/iscsi/initiatorname.iscsi
+```
+
+![node-iscsi-initiator-iqn](images/module-B/11/node-iscsi-initiator-iqn.png)
+
+Скопируйте значение после InitiatorName= целиком, без самого префикса. Если файла нет, проверьте наличие и настройку iSCSI-инициатора на NODE. Не заменяйте существующий IQN произвольно.
+
+На DATA создаём ACL, подставляя фактическое значение с NODE. Следующая команда содержит только пример с нашего стенда:
+
+```bash
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls create iqn.1993-08.org.debian:01:2a6346851967
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1 set attribute generate_node_acls=0 authentication=0
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls ls
+```
+
+![data-iscsi-acl-create](images/module-B/11/data-iscsi-acl-create.png)
+
+Подтверждён mapped_lun0 с доступом rw. ACL по IQN не является криптографической аутентификацией; CHAP в задании не указан.
+
+![data-iscsi-service-before](images/module-B/11/data-iscsi-service-before.png)
+
+![data-iscsi-config-check](images/module-B/11/data-iscsi-config-check.png)
+
+Сохранение и зависимости systemd:
+
+```bash
+targetcli saveconfig
+systemctl cat target.service
+mkdir -p /etc/systemd/system/target.service.d
+cat > /etc/systemd/system/target.service.d/override.conf <<'EOF'
+[Unit]
+Requires=dev-md0.device
+After=dev-md0.device network.service network-online.target
+Wants=network-online.target
+EOF
+systemctl daemon-reload
+systemctl cat target.service
+systemctl status dev-md0.device --no-pager
+targetcli saveconfig
+systemctl enable target.service
+targetcli ls
+systemctl is-enabled target.service
+ss -lntp | grep ':3260'
+ls -lh /etc/target/saveconfig.json
+```
+
+![data-iscsi-service-override-create](images/module-B/11/data-iscsi-service-override-create.png)
+
+![data-iscsi-service-override](images/module-B/11/data-iscsi-service-override.png)
+
+![data-iscsi-saveconfig](images/module-B/11/data-iscsi-saveconfig.png)
+
+![data-iscsi-final-check](images/module-B/11/data-iscsi-final-check.png)
+
+Подтверждены backstore data на /dev/md0, LUN 0, единственный ACL NODE, портал 192.168.20.2:3260, сохранённый saveconfig.json и автозагрузка target.service. Службу восстановления пока не запускали: конфигурация LIO уже активна в ядре. Проверка после перезагрузки подтверждена в 16.16; подключение NODE ещё предстоит.
+
+### 16.15. FTP (пункты 11.5–11.5.3)
+
+> 11.5. Установите Very Secure FTP Daemon:
+>
+> 11.5.1. Включите анонимный доступ;
+>
+> 11.5.2. Разрешите подключение с хоста COD-ADMIN;
+>
+> 11.5.3. Корневой каталог FTP должен быть /var/ftp/.
+
+```bash
+rpm -q vsftpd
+rpm -qc vsftpd
+systemctl cat vsftpd.service
+ls -ld /var/ftp
+```
+
+![data-ftp-before](images/module-B/11/data-ftp-before.png)
+
+На стенде установлен vsftpd 3.0.5-alt1. Проверяем пути:
+
+```bash
+ls -ld /var/ftp
+ls -l /etc/vsftpd.conf /etc/vsftpd/conf
+readlink -f /etc/vsftpd.conf
+getent passwd ftp
+```
+
+![data-ftp-config-path](images/module-B/11/data-ftp-config-path.png)
+
+Подтверждены штатные ссылки /etc/vsftpd.conf → /etc/vsftpd/conf и /var/ftp → /srv/public. Не удалять ссылки; anon_root=/var/ftp соответствует заданию.
+
+```bash
+mkdir -p /var/ftp/pub
+chown root:root /var/ftp /var/ftp/pub
+chmod 0755 /var/ftp /var/ftp/pub
+echo 'DATA FTP server - Regional SSA Championship 2027' > /var/ftp/pub/test.txt
+chmod 0644 /var/ftp/pub/test.txt
+ls -ld /var/ftp /var/ftp/pub
+ls -l /var/ftp/pub
+cat /var/ftp/pub/test.txt
+```
+
+![data-ftp-directory-create](images/module-B/11/data-ftp-directory-create.png)
+
+![data-ftp-directory-check](images/module-B/11/data-ftp-directory-check.png)
+
+```bash
+if [ -f /etc/vsftpd.conf ]; then
+    cp -aL /etc/vsftpd.conf /root/vsftpd.conf.bak
+fi
+cat > /etc/vsftpd.conf <<'EOF'
+listen=YES
+listen_ipv6=NO
+listen_address=192.168.20.2
+listen_port=21
+anonymous_enable=YES
+local_enable=NO
+write_enable=NO
+anon_root=/var/ftp
+no_anon_password=YES
+anon_world_readable_only=YES
+anon_upload_enable=NO
+anon_mkdir_write_enable=NO
+anon_other_write_enable=NO
+pasv_enable=YES
+pasv_min_port=40000
+pasv_max_port=40100
+xferlog_enable=YES
+ftpd_banner=DATA FTP Server
+EOF
+cat /etc/vsftpd.conf
+```
+
+![data-ftp-config-create](images/module-B/11/data-ftp-config-create.png)
+
+![data-ftp-config](images/module-B/11/data-ftp-config.png)
+
+```bash
+systemctl enable --now vsftpd
+systemctl status vsftpd --no-pager -l
+systemctl is-active vsftpd
+systemctl is-enabled vsftpd
+ss -lntp | grep ':21'
+journalctl -u vsftpd -n 40 --no-pager
+```
+
+![data-ftp-service-start](images/module-B/11/data-ftp-service-start.png)
+
+![data-ftp-service-check](images/module-B/11/data-ftp-service-check.png)
+
+![data-ftp-journal-check](images/module-B/11/data-ftp-journal-check.png)
+
+На COD-ADMIN:
+
+```bash
+hostname
+curl --connect-timeout 10 --max-time 30 --user anonymous: ftp://data.cod.ssa.prof/
+curl --user anonymous: ftp://data.cod.ssa.prof/pub/
+curl --user anonymous: ftp://data.cod.ssa.prof/pub/test.txt
+```
+
+![cod-admin-ftp-access-check](images/module-B/11/cod-admin-ftp-access-check.png)
+
+Анонимный просмотр каталога и скачивание файла подтверждены. Запись запрещена конфигурацией; отдельная попытка записи не проводилась. Требование разрешить COD-ADMIN выполнено; эксклюзивный запрет остальным хостам заданием не установлен.
+
+### 16.16. Проверка сохранности после перезагрузки DATA
+
+До подключения NODE, при отсутствии активных сессий iSCSI:
+
+```bash
+hostname
+cat /proc/mdstat
+targetcli ls
+systemctl is-enabled target.service vsftpd sshd chronyd
+targetcli sessions
+```
+
+![data-before-reboot](images/module-B/11/data-before-reboot.png)
+
+Если сессий нет, перезагрузить только гостевую ОС DATA:
+
+```bash
+sync
+systemctl reboot
+```
+
+После загрузки подключаемся с COD-ADMIN по SSH под master и выполняем sudo -i.
+
+```bash
+hostname
+uptime
+ip -br a
+ip route
+cat /etc/resolv.conf
+cat /proc/mdstat
+mdadm --detail /dev/md0
+```
+
+![data-network-raid-after-reboot](images/module-B/11/data-network-raid-after-reboot.png)
+
+```bash
+systemctl status target.service --no-pager -l
+targetcli ls
+systemctl is-active sshd chronyd vsftpd target.service
+systemctl is-enabled sshd chronyd vsftpd target.service
+ss -lntp | grep -E ':(21|22|3260)[[:space:]]'
+chronyc sources -n
+```
+
+![data-services-after-reboot](images/module-B/11/data-services-after-reboot.png)
+
+На COD-ADMIN:
+
+```bash
+hostname
+curl --user anonymous: ftp://data.cod.ssa.prof/
+curl --user anonymous: ftp://data.cod.ssa.prof/pub/test.txt
+```
+
+![cod-admin-ftp-after-reboot](images/module-B/11/cod-admin-ftp-after-reboot.png)
+
+11.12.2026 после перезагрузки автоматически восстановились адресация, RAID 0 с прежним UUID, iSCSI (target.service active/exited, status=0/SUCCESS), ACL, LUN и портал, SSH, NTP (Reach 377), FTP и чтение файла с COD-ADMIN. Серверная часть пункта 11 выполнена. Фактическое подключение iSCSI на NODE и создание LVM поверх LUN — следующий этап. Кибер Бэкап (пункт 15) предстоит позднее.
+
+ /etc/chrony.conf
+timedatectl
+chronyc sources -n
+chronyc tracking
+systemctl is-active chronyd
+systemctl is-enabled chronyd
+```
+
+![data-ntp-check](images/module-B/09/data-ntp-check.png)
+
+Источник 44.44.44.44 выбран, локальный stratum 6, Moscow, службы active/enabled.
+
 
 ### 16.12. RAID 0 (пункты 11.1–11.3)
 
