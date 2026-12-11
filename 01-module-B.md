@@ -4723,3 +4723,51 @@ systemctl is-enabled chronyd
 ![Синхронизация](images/module-B/09/cod-sw-core-ntp-check.png)
 
 На всех трёх устройствах подтверждены Europe/Moscow, источник ^* 44.44.44.44 (stratum 5), локальный stratum 6, Leap status Normal, chronyd active/enabled. Перезагрузка не проводилась. Этап выполнен.
+
+## Этап 16. DATA — устройство хранения данных (в процессе)
+
+### 16.12. RAID 0 (пункты 11.1–11.3)
+
+> 11.1. Используйте хост DATA;
+>
+> 11.2. Добавьте 2 дополнительных диска по 10 ГБ к хосту DATA;
+>
+> 11.3. Диски сгруппируйте в исполнении RAID 0;
+
+> [!CAUTION]
+> **Имена дисков на каждом стенде могут отличаться!** Нельзя копировать команду создания RAID без предварительной проверки. На нашем стенде системный диск — /dev/sdc (20 ГБ, разделы swap и ext4, смонтированный в /), дополнительные диски — /dev/sda и /dev/sdb (по 10 ГБ). На другом стенде системным может оказаться /dev/sda или /dev/sdb. Сверьте размер, тип, разделы, точки монтирования, модель и серийный номер (если доступен). Не используйте системный диск, его разделы, занятые диски и носители с необходимыми данными. Имена в команде ниже — пример для проверенного учебного стенда, а не универсальные значения. После перезагрузки имена также могут измениться. Конфигурацию массива сохраняйте по UUID.
+
+```bash
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL
+findmnt /
+ls -l /dev/disk/by-id/
+cat /proc/mdstat
+# Только после определения двух дополнительных дисков; здесь sda и sdb — пример:
+wipefs -n /dev/sda /dev/sdb
+mdadm --examine /dev/sda /dev/sdb
+```
+
+На нашем стенде два дополнительных диска уже предоставлены организатором, сигнатуры и метаданные RAID не обнаружены. Только после проверки фактических имён выполняем от root на DATA:
+
+```bash
+mdadm --create /dev/md0 --level=0 --raid-devices=2 --metadata=1.2 /dev/sda /dev/sdb
+cat /proc/mdstat
+mdadm --detail /dev/md0
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+```
+
+Подтверждены RAID 0, 19.98 GiB, два активных диска, Failed Devices 0, State clean, chunk 512 KiB. Файловую систему не создаём: массив предназначен для блочного хранилища iSCSI.
+
+```bash
+if [ -f /etc/mdadm.conf ]; then
+    cp -a /etc/mdadm.conf /root/mdadm.conf.bak
+fi
+ARRAY_LINE="$(mdadm --detail --scan /dev/md0)"
+if [ -n "$ARRAY_LINE" ]; then
+    grep -Fxq "$ARRAY_LINE" /etc/mdadm.conf 2>/dev/null || echo "$ARRAY_LINE" >> /etc/mdadm.conf
+fi
+mdadm --detail --scan
+cat /etc/mdadm.conf
+```
+
+Запись ARRAY с UUID подтверждена. Восстановление после перезагрузки ещё не проверялось. Скриншоты и остальные подразделы этапа будут добавлены после загрузки файлов. iSCSI и FTP пока не выполнены.
