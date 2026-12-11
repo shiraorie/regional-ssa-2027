@@ -557,6 +557,8 @@ ls -ld /home/master
 
 На учебном стенде пакет sudo необходимо скачать и установить из репозиториев ALT Linux. Для этого требуется доступ к репозиториям (Интернет или доступное локальное зеркало).
 
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
+
 ```bash
 apt-get update
 apt-get install -y sudo
@@ -768,6 +770,8 @@ ping -c 4 ya.ru
 <p align="center"><img src="images/module-B/04/gw-core-internet.png" width="850" /></p>
 
 На стенде обе проверки прошли с 0% потерь. Устанавливаем FRRouting для реализации IS-IS и BGP:
+
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
 
 ```bash
 apt-get update
@@ -1455,6 +1459,8 @@ show ip route bgp
 
 Выходим из vtysh. Выполняем от root:
 
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
+
 ```bash
 apt-get update
 apt-get install -y nftables
@@ -1583,6 +1589,8 @@ nft list table ip ssa_nat
 > 7.1.4. Все устройства, где требуется выход Интернет и нет особых требований, должны использовать данный сервер в качестве основного DNS.
 
 На GW-CORE от root устанавливаем пакеты сразу для DNS, NTP и SSH:
+
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
 
 ```bash
 apt-get update
@@ -1907,6 +1915,8 @@ ping -c 3 ya.ru
 
 ### 7.2. Установка пакетов
 
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
+
 ```bash
 apt-get update
 ```
@@ -1915,6 +1925,8 @@ apt-get update
 
 
 Если возникает ошибка xz: Compressed data is corrupt, очищаем индексы и повторяем обновление (при отсутствии других работающих процессов APT):
+
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
 
 ```bash
 apt-get clean
@@ -2315,6 +2327,8 @@ ping -c 3 ya.ru
 
 
 Все три ping без потерь. При необходимости очищаем индексы APT (если нет других процессов APT), как на ZSPD-SW:
+
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
 
 ```bash
 apt-get clean
@@ -3486,6 +3500,8 @@ NAT VLAN 10 проверен, VLAN 20 и отсутствие трансляци
 
 На COD-SW-CORE от root. Временный VLAN уже обеспечивает Интернет. Гипервизор не изменяем.
 
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
+
 ```bash
 apt-get update
 apt-get install -y openvswitch sudo openssh-server bind-utils
@@ -3866,6 +3882,8 @@ ping -4 -c 3 ya.ru
 Связность подтверждена; один пакет из трёх потерян при проверке 77.88.8.8, остальные тесты без потерь.
 ### 11.2. Пакеты
 
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
+
 ```bash
 apt-get update
 apt-get install -y bind bind-utils sudo openssh-server
@@ -4115,7 +4133,7 @@ zone "10.168.192.in-addr.arpa" IN {
     type master;
     file "dynamic/192.168.10.rev";
     update-policy {
-        grant kea-ddns zonesub PTR;
+        grant kea-ddns zonesub ANY;
     };
 };
 zone "20.168.192.in-addr.arpa" IN {
@@ -4129,7 +4147,7 @@ cat /etc/bind/local.conf
 
 ![cod-srv-bind-local-config](images/module-B/07/cod-srv-bind-local-config.png)
 
-Добавление local.conf выполняется один раз. Политика прямой зоны допускает обновление только COD-ADMIN; обратная зона допускает PTR по ключу. DDNS ещё не проверен.
+Добавление local.conf выполняется один раз. Политика прямой зоны допускает обновление только COD-ADMIN; обратная зона COD допускает обновления по TSIG-ключу (ANY необходим для проверенного сценария Kea). На исходном снимке указано PTR; используйте исправленный текст выше. Успешное DDNS подтверждено на этапе 14.
 ### 12.4. Проверка и запуск
 
 ```bash
@@ -4253,3 +4271,380 @@ ping gw-core.ssa.prof
 ![cod-gw-dns-final-check](images/module-B/07/cod-gw-dns-final-check.png)
 
 Статические A/PTR, пересылка и системный DNS проверены. Перезагрузка не проводилась. DDNS и доступ со всех будущих хостов ещё предстоит проверить.
+
+
+## Этап 13. COD-SRV: Kea DHCPv4 и DDNS (пункт 8)
+
+### 13.1. Установка и диагностика пакетов
+
+На COD-SRV от root:
+
+```bash
+apt-cache search kea
+rpm -qa | grep -i kea
+ip -br a
+ip route
+```
+
+![Поиск пакетов](images/module-B/08/cod-srv-kea-packages-before.png)
+
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
+
+```bash
+apt-get update
+apt-get install -y kea-dhcp4 kea-dhcp-ddns
+rpm -q kea-common kea-dhcp4 kea-dhcp-ddns
+kea-dhcp4 -V
+kea-dhcp-ddns -V
+ls -la /etc/kea/
+systemctl list-unit-files | grep kea
+```
+
+![Установка](images/module-B/08/cod-srv-kea-install.png)
+
+![Версии и службы](images/module-B/08/cod-srv-kea-install-check.png)
+
+```bash
+rpm -qc kea-dhcp4 kea-dhcp-ddns kea-common
+ls -ld /var/lib/kea /var/log/kea
+cp -a /etc/kea /root/kea-backup-$(date +%F-%H%M%S)
+```
+
+![Исходные файлы](images/module-B/08/cod-srv-kea-default-config.png)
+
+### 13.2. DHCPv4
+
+```bash
+cat > /etc/kea/kea-dhcp4.conf <<'EOF'
+{
+  "Dhcp4": {
+    "interfaces-config": {"interfaces": ["ens18"]},
+    "authoritative": true,
+    "lease-database": {
+      "type": "memfile",
+      "persist": true,
+      "name": "/var/lib/kea/kea-leases4.csv",
+      "lfc-interval": 3600
+    },
+    "valid-lifetime": 3600,
+    "renew-timer": 900,
+    "rebind-timer": 1800,
+    "dhcp-ddns": {
+      "enable-updates": true,
+      "server-ip": "127.0.0.1",
+      "server-port": 53001,
+      "sender-ip": "127.0.0.1",
+      "sender-port": 0,
+      "ncr-protocol": "UDP",
+      "ncr-format": "JSON"
+    },
+    "ddns-send-updates": true,
+    "ddns-override-no-update": true,
+    "ddns-override-client-update": true,
+    "ddns-replace-client-name": "never",
+    "ddns-qualifying-suffix": "cod.ssa.prof",
+    "ddns-update-on-renew": true,
+    "subnet4": [{
+      "id": 10,
+      "subnet": "192.168.10.0/24",
+      "pools": [{"pool": "192.168.10.100 - 192.168.10.200"}],
+      "option-data": [
+        {"name": "routers", "data": "192.168.10.1"},
+        {"name": "domain-name-servers", "data": "192.168.10.3"},
+        {"name": "domain-name", "data": "cod.ssa.prof"}
+      ]
+    }],
+    "loggers": [{
+      "name": "kea-dhcp4",
+      "output-options": [{"output": "/var/log/kea/kea-dhcp4.log"}],
+      "severity": "INFO"
+    }]
+  }
+}
+EOF
+```
+
+![DHCPv4, начало](images/module-B/08/cod-srv-kea-dhcp4-config-01.png)
+
+![DHCPv4, окончание](images/module-B/08/cod-srv-kea-dhcp4-config-02.png)
+
+### 13.3. TSIG и D2
+
+Используем тот же ключ, который создан для BIND на этапе 12. Секрет не выводить на экран и не публиковать.
+
+```bash
+umask 077
+awk -F '"' '/secret/ {print $2}' /etc/bind/kea-ddns.key > /etc/kea/kea-ddns.secret
+chown root:_kea /etc/kea/kea-ddns.secret
+chmod 0640 /etc/kea/kea-ddns.secret
+umask 022
+ls -l /etc/kea/kea-ddns.secret
+test -s /etc/kea/kea-ddns.secret && echo "TSIG secret: OK"
+```
+
+![TSIG](images/module-B/08/cod-srv-kea-tsig-preparation.png)
+
+```bash
+cat > /etc/kea/kea-dhcp-ddns.conf <<'EOF'
+{
+  "DhcpDdns": {
+    "ip-address": "127.0.0.1",
+    "port": 53001,
+    "dns-server-timeout": 1000,
+    "ncr-protocol": "UDP",
+    "ncr-format": "JSON",
+    "tsig-keys": [{
+      "name": "kea-ddns",
+      "algorithm": "HMAC-SHA256",
+      "secret-file": "/etc/kea/kea-ddns.secret"
+    }],
+    "forward-ddns": {
+      "ddns-domains": [{
+        "name": "cod.ssa.prof.",
+        "key-name": "kea-ddns",
+        "dns-servers": [{"ip-address": "127.0.0.1", "port": 53}]
+      }]
+    },
+    "reverse-ddns": {
+      "ddns-domains": [{
+        "name": "10.168.192.in-addr.arpa.",
+        "key-name": "kea-ddns",
+        "dns-servers": [{"ip-address": "127.0.0.1", "port": 53}]
+      }]
+    },
+    "loggers": [{
+      "name": "kea-dhcp-ddns",
+      "output-options": [{"output": "/var/log/kea/kea-dhcp-ddns.log"}],
+      "severity": "INFO"
+    }]
+  }
+}
+EOF
+chown root:_kea /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp-ddns.conf
+chmod 0640 /etc/kea/kea-dhcp4.conf /etc/kea/kea-dhcp-ddns.conf
+```
+
+![D2, начало](images/module-B/08/cod-srv-kea-ddns-config-01.png)
+
+![D2, окончание](images/module-B/08/cod-srv-kea-ddns-config-02.png)
+
+### 13.4. Проверка и запуск
+
+```bash
+kea-dhcp4 -t /etc/kea/kea-dhcp4.conf
+kea-dhcp-ddns -t /etc/kea/kea-dhcp-ddns.conf
+named-checkconf -z
+ls -l /etc/kea/
+```
+
+![Проверка конфигурации](images/module-B/08/cod-srv-kea-config-validation.png)
+
+```bash
+systemctl enable --now kea-dhcp-ddns
+systemctl enable --now kea-dhcp4
+systemctl is-active kea-dhcp-ddns kea-dhcp4
+systemctl is-enabled kea-dhcp-ddns kea-dhcp4
+ss -lunp | grep -E ':(67|53001)\b'
+```
+
+![Службы](images/module-B/08/cod-srv-kea-services-check.png)
+
+```bash
+tail -n 20 /var/log/kea/kea-dhcp4.log
+tail -n 20 /var/log/kea/kea-dhcp-ddns.log
+journalctl -u kea-dhcp4 -u kea-dhcp-ddns -n 60 --no-pager
+```
+
+![Логи](images/module-B/08/cod-srv-kea-logs-check.png)
+
+![Журнал systemd](images/module-B/08/cod-srv-kea-journal-check.png)
+
+Обе службы active/enabled, DHCP слушает 192.168.10.3:67, D2 — 127.0.0.1:53001. Предупреждения многопоточности не препятствовали работе.
+
+## Этап 14. COD-ADMIN: DHCP, DDNS и административный доступ
+
+### 14.1. Сеть и получение аренды
+
+Фактическая ОС — ALT Workstation 10.1 (p10). Сетевой профиль NetworkManager — System ens18. Клиент автоматически получил 192.168.10.100/24, шлюз 192.168.10.1, DNS 192.168.10.3 и суффикс cod.ssa.prof. Вручную адрес не назначаем.
+
+```bash
+hostname -f
+cat /etc/os-release
+ip -br a
+ip -br link
+ip route
+cat /etc/resolv.conf
+```
+
+![Сеть](images/module-B/04/cod-admin-network-before.png)
+
+```bash
+systemctl is-active NetworkManager
+systemctl is-active network
+nmcli device status
+nmcli connection show
+ls -la /etc/net/ifaces/
+nmcli -f ipv4.method,ipv4.dhcp-send-hostname,ipv4.dhcp-hostname,ipv4.dhcp-fqdn connection show "System ens18"
+nmcli -p -f IP4,DHCP4 device show ens18
+```
+
+![NetworkManager](images/module-B/08/cod-admin-network-manager-before.png)
+
+Метод auto, отправка имени включена, DHCP server identifier 192.168.10.3. При необходимости на аналогичном клиенте настроить профиль на auto и отправку имени, но на стенде это не потребовалось.
+
+### 14.2. master и sudo
+
+```bash
+rpm -q sudo openssh-clients bind-utils NetworkManager
+id master
+```
+
+![Пакеты](images/module-B/01/cod-admin-packages-before.png)
+
+```bash
+id master >/dev/null 2>&1 || useradd -m -s /bin/bash master
+passwd master
+usermod -aG wheel master
+control sudo wheelonly
+chmod 0400 /etc/sudoers
+echo 'master ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers.d/99-master
+chown root:root /etc/sudoers.d/99-master
+id master
+control sudo
+visudo -c
+sudo -l -U master
+su - master
+whoami
+sudo -k
+sudo whoami
+hostname -f
+```
+
+Пароль согласно заданию. Подтверждены группа wheel, PASSWD: ALL и результат sudo whoami — root. Отдельные снимки этих проверок пока не загружены.
+
+### 14.3. Комплексная проверка SSH
+
+> Если штатное зеркало ALT работает медленно или недоступно, перед установкой пакетов воспользуйтесь разделом [«Ускорение загрузки пакетов ALT Linux»](#дополнительно-ускорение-загрузки-пакетов-alt-linux). При нормальной скорости зеркало не менять; сохранить исходную ветку p10/p11.
+
+От root:
+
+```bash
+apt-get update
+apt-get install -y sshpass
+su - master
+```
+
+От master выполнить блок целиком, пароль вводится один раз:
+
+```bash
+(
+read -rsp "SSH password: " SSHPASS
+export SSHPASS
+clear
+printf "%-30s %s\n" "DEVICE" "SSH AUTH"
+echo "----------------------------------------"
+for host in \
+cod-srv.cod.ssa.prof \
+cod-sw-core.cod.ssa.prof \
+192.168.10.1 \
+gw-core.ssa.prof \
+gw-1.ssa.prof \
+gw-2.ssa.prof \
+gw-3.ssa.prof \
+provider-gw.ssa.prof \
+provider-sw.ssa.prof \
+zspd-sw.ssa.prof
+do
+    result=$(timeout 8 sshpass -e ssh -4 -v -N \
+        -o ConnectTimeout=4 \
+        -o StrictHostKeyChecking=accept-new \
+        -o NumberOfPasswordPrompts=1 \
+        master@"$host" 2>&1)
+    if echo "$result" | grep -Eq 'Authenticated to |Authentication succeeded'
+    then
+        printf "%-30s \033[1;32m[ OK ]\033[0m\n" "$host"
+    else
+        printf "%-30s \033[1;31m[FAIL]\033[0m\n" "$host"
+    fi
+done
+unset SSHPASS
+echo "----------------------------------------"
+)
+```
+
+![SSH 10 из 10](images/module-B/01/cod-admin-ssh-all-check.png)
+
+Подтверждена аутентификация на 10 устройствах, не выполнение административных команд на каждом из них. Вариант с отправкой exit через интерактивный терминал EcoRouterOS давал ложный тайм-аут. Ключи неизвестных хостов принимаются автоматически только в данном учебном стенде; в рабочей сети проверять отпечатки заранее.
+
+### 14.4. DDNS: диагностика отсутствующей PTR
+
+На COD-ADMIN:
+
+```bash
+dig @192.168.10.3 cod-admin.cod.ssa.prof A +short
+dig @192.168.10.3 -x 192.168.10.100
+dig @192.168.10.3 cod-admin.cod.ssa.prof DHCID +short
+```
+
+![Исходный NXDOMAIN](images/module-B/08/cod-admin-ddns-ptr-debug.png)
+
+На COD-SRV:
+
+```bash
+journalctl -u bind --since today --no-pager | grep -Ei 'update|denied|refused|error|100.10.168.192' | tail -n 30
+head -n 1 /var/lib/kea/kea-leases4.csv
+grep '^192.168.10.100,' /var/lib/kea/kea-leases4.csv
+ls -la /etc/bind/zone/dynamic/
+cat /etc/bind/local.conf
+```
+
+![REFUSED](images/module-B/08/cod-srv-bind-ddns-debug.png)
+
+![Аренда, fqdn_fwd=1, fqdn_rev=1](images/module-B/08/cod-srv-kea-lease-check.png)
+
+![Исходная политика](images/module-B/08/cod-srv-bind-update-policy-check.png)
+
+Если использовали старое правило zonesub PTR, заменить его на проверенное zonesub ANY. Это расширяет типы разрешённых обновлений только для обладателя TSIG-ключа в обратной зоне COD. Для более строгой промышленной политики необходима отдельная проверка минимально достаточных разрешений. При выполнении исправленного этапа 12 этот шаг пропускается.
+
+```bash
+cp -a /etc/bind/local.conf /root/local.conf.before-ptr-fix
+sed -i 's/grant kea-ddns zonesub PTR;/grant kea-ddns zonesub ANY;/' /etc/bind/local.conf
+named-checkconf -z
+rndc reconfig
+systemctl is-active bind
+rndc status
+```
+
+### 14.5. Итоговая проверка
+
+На локальной консоли COD-ADMIN от root (не через SSH):
+
+```bash
+nmcli connection down "System ens18"
+sleep 3
+nmcli connection up "System ens18"
+sleep 5
+date
+ip -br a
+dig @192.168.10.3 cod-admin.cod.ssa.prof A +short
+dig @192.168.10.3 -x 192.168.10.100 +short
+```
+
+![A и PTR](images/module-B/08/cod-admin-ddns-final-check.png)
+
+Если адрес изменился, проверять PTR для фактически полученного адреса. Повторное подключение может использовать существующую аренду без немедленного DDNS; на стенде следующая попытка успешно обновила записи.
+
+На COD-SRV:
+
+```bash
+date
+tail -n 40 /var/log/kea/kea-dhcp4.log
+tail -n 40 /var/log/kea/kea-dhcp-ddns.log
+```
+
+![Обновление аренды](images/module-B/08/cod-srv-kea-dhcp4-renew-check.png)
+
+![Успех DDNS](images/module-B/08/cod-srv-kea-ddns-success.png)
+
+11.12.2026 в 09:24:25 зафиксирован DHCP_DDNS_ADD_SUCCEEDED, Forward Change: yes, Reverse Change: yes. A и PTR подтверждены запросами клиента, ручного внесения записи не было. DHCP и DDNS выполнены. Доступ в Интернет с COD-ADMIN подтверждён; ping GW-CORE ранее не прошёл, но последующая SSH-аутентификация успешна. Перезагрузка не проводилась. NTP на COD-ADMIN, COD-SRV и COD-SW-CORE остаётся следующим этапом.
