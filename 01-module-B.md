@@ -4647,4 +4647,79 @@ tail -n 40 /var/log/kea/kea-dhcp-ddns.log
 
 ![Успех DDNS](images/module-B/08/cod-srv-kea-ddns-success.png)
 
-11.12.2026 в 09:24:25 зафиксирован DHCP_DDNS_ADD_SUCCEEDED, Forward Change: yes, Reverse Change: yes. A и PTR подтверждены запросами клиента, ручного внесения записи не было. DHCP и DDNS выполнены. Доступ в Интернет с COD-ADMIN подтверждён; ping GW-CORE ранее не прошёл, но последующая SSH-аутентификация успешна. Перезагрузка не проводилась. NTP на COD-ADMIN, COD-SRV и COD-SW-CORE остаётся следующим этапом.
+11.12.2026 в 09:24:25 зафиксирован DHCP_DDNS_ADD_SUCCEEDED, Forward Change: yes, Reverse Change: yes. A и PTR подтверждены запросами клиента, ручного внесения записи не было. DHCP и DDNS выполнены. Доступ в Интернет с COD-ADMIN подтверждён; ping GW-CORE ранее не прошёл, но последующая SSH-аутентификация успешна. Перезагрузка не проводилась. NTP на COD-ADMIN, COD-SRV и COD-SW-CORE подтверждён на этапе 15.
+
+
+## Этап 15. Дополнительная синхронизация времени устройств COD
+
+Пункт 9.2 требует синхронизацию PROVIDER-* и ZSPD-*. Для COD выполняем дополнительно перед настройкой сертификатов и сервисов. На COD-ADMIN, COD-SRV и COD-SW-CORE от root:
+
+```bash
+rpm -q chrony
+```
+
+**Только если штатное зеркало медленное или недоступно:** сменить зеркало, сохранив ветку p10/p11. При нормальной скорости пропустить этот блок.
+
+```bash
+cp -a /etc/apt /root/apt-backup-$(date +%F-%H%M%S)
+find /etc/apt -type f -name '*.list' -exec \
+sed -i -E 's|https?://ftp\.altlinux\.org(/pub/distributions/ALTLinux)?|http://mirror.yandex.ru/altlinux|g' {} +
+apt-repo list
+```
+
+При необходимости установки или обновления chrony:
+
+```bash
+apt-get update
+apt-get install -y chrony
+```
+
+На COD-ADMIN подтверждено зеркало mirror.yandex.ru, ветка p10, скорость загрузки пакета 122 КБ/с.
+
+```bash
+timedatectl set-timezone Europe/Moscow
+cp -a /etc/chrony.conf /root/chrony.conf.bak
+control chrony client
+sed -i -E 's/^[[:space:]]*(pool|server|peer|local|allow)[[:space:]]/#&/' /etc/chrony.conf
+echo 'server 44.44.44.44 iburst' >> /etc/chrony.conf
+systemctl enable --now chronyd
+systemctl restart chronyd
+```
+
+```bash
+hostname -f
+control chrony
+grep -Ev '^#|^$' /etc/chrony.conf
+chronyc waitsync 30
+timedatectl
+chronyc sources -n
+chronyc tracking
+systemctl is-active chronyd
+systemctl is-enabled chronyd
+```
+
+### COD-ADMIN
+
+![Установка и настройка](images/module-B/09/cod-admin-ntp-install-config.png)
+
+![Конфигурация](images/module-B/09/cod-admin-ntp-config.png)
+
+![Синхронизация](images/module-B/09/cod-admin-ntp-check.png)
+
+### COD-SRV
+
+![Установка и настройка](images/module-B/09/cod-srv-ntp-install-config.png)
+
+![Конфигурация](images/module-B/09/cod-srv-ntp-config.png)
+
+![Синхронизация](images/module-B/09/cod-srv-ntp-check.png)
+
+### COD-SW-CORE
+
+![Установка и настройка](images/module-B/09/cod-sw-core-ntp-install-config.png)
+
+![Конфигурация](images/module-B/09/cod-sw-core-ntp-config.png)
+
+![Синхронизация](images/module-B/09/cod-sw-core-ntp-check.png)
+
+На всех трёх устройствах подтверждены Europe/Moscow, источник ^* 44.44.44.44 (stratum 5), локальный stratum 6, Leap status Normal, chronyd active/enabled. Перезагрузка не проводилась. Этап выполнен.
