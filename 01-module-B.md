@@ -4770,4 +4770,105 @@ mdadm --detail --scan
 cat /etc/mdadm.conf
 ```
 
-Запись ARRAY с UUID подтверждена. Восстановление после перезагрузки ещё не проверялось. Скриншоты и остальные подразделы этапа будут добавлены после загрузки файлов. iSCSI и FTP пока не выполнены.
+Запись ARRAY с UUID подтверждена. Восстановление после перезагрузки ещё не проверялось. Скриншоты и остальные подразделы этапа будут добавлены после загрузки файлов. iSCSI настроен на DATA (см. следующий подраздел); FTP ещё предстоит.
+
+
+### 16.14. iSCSI (пункты 11.4–11.4.1)
+
+> 11.4. Используйте протокол iSCSI:
+>
+> 11.4.1. Используйте имя цели iqn.2026-<ТЕКУЩИЙ_МЕСЯЦ>.prof.ssa.cod:data
+
+> [!IMPORTANT]
+> Месяц в IQN цели выбирается согласно конкурсному заданию. На стенде в декабре 2026 года использован 12. Не копируйте месяц автоматически. Год 2026 указан в самом задании.
+
+На DATA (192.168.20.2) от root, после создания RAID 0 и установки targetcli:
+
+```bash
+targetcli ls
+targetcli /backstores/block create name=data dev=/dev/md0
+targetcli /backstores/block ls
+targetcli /iscsi create iqn.2026-12.prof.ssa.cod:data
+targetcli /iscsi ls
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/luns create /backstores/block/data
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/luns ls
+```
+
+Проверяем автоматически созданный портал:
+
+```bash
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
+```
+
+На targetcli 3.0.2 был создан [::0]:3260. Попытка удалить 0.0.0.0 завершилась No such NetworkPortal, а создание конкретного IPv4-портала при существующем wildcard — Invalid argument. Удаляем фактически существующий портал (если на другом стенде отображается 0.0.0.0, используем его вместо ::0):
+
+```bash
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals delete ::0 3260
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals create 192.168.20.2 3260
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
+ss -lntp | grep ':3260'
+```
+
+> [!CAUTION]
+> **IQN инициатора на конкурсном стенде будет отличаться.** Его нужно получить непосредственно на NODE, а не на DATA. Не копируйте лабораторный IQN из примера. На NODE от root выполните:
+
+```bash
+cat /etc/iscsi/initiatorname.iscsi
+```
+
+Скопируйте значение после InitiatorName= целиком, без самого префикса. Если файла нет, проверьте наличие и настройку iSCSI-инициатора на NODE. Не заменяйте существующий IQN произвольно.
+
+На DATA создаём ACL, подставляя фактическое значение с NODE. Следующая команда содержит только пример с нашего стенда:
+
+```bash
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls create iqn.1993-08.org.debian:01:2a6346851967
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1 set attribute generate_node_acls=0 authentication=0
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls ls
+```
+
+Подтверждён mapped_lun0 с доступом rw. ACL по IQN не является криптографической аутентификацией; CHAP в задании не указан.
+
+Сохранение и зависимости systemd:
+
+```bash
+targetcli saveconfig
+systemctl cat target.service
+mkdir -p /etc/systemd/system/target.service.d
+cat > /etc/systemd/system/target.service.d/override.conf <<'EOF'
+[Unit]
+Requires=dev-md0.device
+After=dev-md0.device network.service network-online.target
+Wants=network-online.target
+EOF
+systemctl daemon-reload
+systemctl cat target.service
+systemctl status dev-md0.device --no-pager
+targetcli saveconfig
+systemctl enable target.service
+targetcli ls
+systemctl is-enabled target.service
+ss -lntp | grep ':3260'
+ls -lh /etc/target/saveconfig.json
+```
+
+Подтверждены backstore data на /dev/md0, LUN 0, единственный ACL NODE, портал 192.168.20.2:3260, сохранённый saveconfig.json и автозагрузка target.service. Службу восстановления пока не запускали: конфигурация LIO уже активна в ядре. Проверка после перезагрузки и подключение NODE ещё предстоят.
+
+### 16.15. FTP (пункты 11.5–11.5.3) — подготовка
+
+> 11.5. Установите Very Secure FTP Daemon:
+>
+> 11.5.1. Включите анонимный доступ;
+>
+> 11.5.2. Разрешите подключение с хоста COD-ADMIN;
+>
+> 11.5.3. Корневой каталог FTP должен быть /var/ftp/.
+
+```bash
+rpm -q vsftpd
+rpm -qc vsftpd
+systemctl cat vsftpd.service
+ls -ld /var/ftp
+```
+
+На стенде установлен vsftpd 3.0.5-alt1. В списке RPM присутствует /etc/vsftpd/conf, но ExecStart службы явно указывает /etc/vsftpd.conf. Перед редактированием проверяем оба пути и возможную символическую ссылку. Настройка и функциональная проверка ещё не выполнены. Скриншоты этапа добавляются после загрузки архива.
