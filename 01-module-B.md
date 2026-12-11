@@ -4715,7 +4715,9 @@ systemctl is-enabled sleep.target suspend.target hibernate.target hybrid-sleep.t
 systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
 ```
 
-Оригинальные скриншоты подготовлены для загрузки: images/module-B/01/cod-admin-power-autostart-config.png и images/module-B/01/cod-admin-power-settings-check.png. Ссылки на изображения добавляются после подтверждения наличия файлов в репозитории.
+![cod-admin-power-autostart-config](images/module-B/01/cod-admin-power-autostart-config.png)
+
+![cod-admin-power-settings-check](images/module-B/01/cod-admin-power-settings-check.png)
 
 
 ## Этап 15. Дополнительная синхронизация времени устройств COD
@@ -5067,6 +5069,62 @@ cat /etc/mdadm.conf
 Запись ARRAY с UUID подтверждена. Восстановление после перезагрузки подтверждено в 16.16.
 
 
+### 16.12. RAID 0 (пункты 11.1–11.3)
+
+> 11.1. Используйте хост DATA;
+>
+> 11.2. Добавьте 2 дополнительных диска по 10 ГБ к хосту DATA;
+>
+> 11.3. Диски сгруппируйте в исполнении RAID 0;
+
+> [!CAUTION]
+> **Имена дисков на каждом стенде могут отличаться!** Нельзя копировать команду создания RAID без предварительной проверки. На нашем стенде системный диск — /dev/sdc (20 ГБ, разделы swap и ext4, смонтированный в /), дополнительные диски — /dev/sda и /dev/sdb (по 10 ГБ). На другом стенде системным может оказаться /dev/sda или /dev/sdb. Сверьте размер, тип, разделы, точки монтирования, модель и серийный номер (если доступен). Не используйте системный диск, его разделы, занятые диски и носители с необходимыми данными. Имена в команде ниже — пример для проверенного учебного стенда, а не универсальные значения. После перезагрузки имена также могут измениться. Конфигурацию массива сохраняйте по UUID.
+
+```bash
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL
+findmnt /
+ls -l /dev/disk/by-id/
+cat /proc/mdstat
+# Только после определения двух дополнительных дисков; здесь sda и sdb — пример:
+wipefs -n /dev/sda /dev/sdb
+mdadm --examine /dev/sda /dev/sdb
+```
+
+![data-disks-preflight](images/module-B/11/data-disks-preflight.png)
+
+![data-raid0-preflight](images/module-B/11/data-raid0-preflight.png)
+
+На нашем стенде два дополнительных диска уже предоставлены организатором, сигнатуры и метаданные RAID не обнаружены. Только после проверки фактических имён выполняем от root на DATA:
+
+```bash
+mdadm --create /dev/md0 --level=0 --raid-devices=2 --metadata=1.2 /dev/sda /dev/sdb
+cat /proc/mdstat
+mdadm --detail /dev/md0
+lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+```
+
+![data-raid0-create-check](images/module-B/11/data-raid0-create-check.png)
+
+Подтверждены RAID 0, 19.98 GiB, два активных диска, Failed Devices 0, State clean, chunk 512 KiB. Файловую систему не создаём: массив предназначен для блочного хранилища iSCSI.
+
+```bash
+if [ -f /etc/mdadm.conf ]; then
+    cp -a /etc/mdadm.conf /root/mdadm.conf.bak
+fi
+ARRAY_LINE="$(mdadm --detail --scan /dev/md0)"
+if [ -n "$ARRAY_LINE" ]; then
+    grep -Fxq "$ARRAY_LINE" /etc/mdadm.conf 2>/dev/null || echo "$ARRAY_LINE" >> /etc/mdadm.conf
+fi
+mdadm --detail --scan
+cat /etc/mdadm.conf
+```
+
+![data-raid0-persistent-config](images/module-B/11/data-raid0-persistent-config.png)
+
+Запись ARRAY с UUID подтверждена; восстановление после перезагрузки проверено в 16.16.
+
+
+
 ### 16.14. iSCSI (пункты 11.4–11.4.1)
 
 > 11.4. Используйте протокол iSCSI:
@@ -5123,14 +5181,14 @@ ss -lntp | grep ':3260'
 cat /etc/iscsi/initiatorname.iscsi
 ```
 
-![node-iscsi-initiator-iqn](images/module-B/11/node-iscsi-initiator-iqn.png)
+![node-iscsi-initiator-check](images/module-B/10/node-iscsi-initiator-check.png)
 
 Скопируйте значение после InitiatorName= целиком, без самого префикса. Если файла нет, проверьте наличие и настройку iSCSI-инициатора на NODE. Не заменяйте существующий IQN произвольно.
 
 На DATA создаём ACL, подставляя фактическое значение с NODE. Следующая команда содержит только пример с нашего стенда:
 
 ```bash
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls create iqn.1993-08.org.debian:01:2a6346851967
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls create iqn.2001-04.ru.alt:01:cedbf6d27813
 targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1 set attribute generate_node_acls=0 authentication=0
 targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls ls
 ```
@@ -5174,7 +5232,7 @@ ls -lh /etc/target/saveconfig.json
 
 ![data-iscsi-final-check](images/module-B/11/data-iscsi-final-check.png)
 
-Подтверждены backstore data на /dev/md0, LUN 0, единственный ACL NODE, портал 192.168.20.2:3260, сохранённый saveconfig.json и автозагрузка target.service. Службу восстановления пока не запускали: конфигурация LIO уже активна в ядре. Проверка после перезагрузки подтверждена в 16.16; подключение NODE ещё предстоит.
+Подтверждены backstore data на /dev/md0, LUN 0, единственный ACL NODE, портал 192.168.20.2:3260, сохранённый saveconfig.json и автозагрузка target.service. Службу восстановления пока не запускали: конфигурация LIO уже активна в ядре. Проверка после перезагрузки подтверждена в 16.16; подключение NODE — в этапе 17.
 
 ### 16.15. FTP (пункты 11.5–11.5.3)
 
@@ -5338,7 +5396,7 @@ curl --user anonymous: ftp://data.cod.ssa.prof/pub/test.txt
 
 ![cod-admin-ftp-after-reboot](images/module-B/11/cod-admin-ftp-after-reboot.png)
 
-11.12.2026 после перезагрузки автоматически восстановились адресация, RAID 0 с прежним UUID, iSCSI (target.service active/exited, status=0/SUCCESS), ACL, LUN и портал, SSH, NTP (Reach 377), FTP и чтение файла с COD-ADMIN. Серверная часть пункта 11 выполнена. Фактическое подключение iSCSI на NODE и создание LVM поверх LUN — следующий этап. Кибер Бэкап (пункт 15) предстоит позднее.
+11.12.2026 после перезагрузки автоматически восстановились адресация, RAID 0 с прежним UUID, iSCSI (target.service active/exited, status=0/SUCCESS), ACL, LUN и портал, SSH, NTP (Reach 377), FTP и чтение файла с COD-ADMIN. Серверная часть пункта 11 выполнена. Фактическое подключение iSCSI на NODE и создание LVM поверх LUN подтверждены в этапе 17. Кибер Бэкап (пункт 15) предстоит позднее.
 
  /etc/chrony.conf
 timedatectl
@@ -5353,149 +5411,542 @@ systemctl is-enabled chronyd
 Источник 44.44.44.44 выбран, локальный stratum 6, Moscow, службы active/enabled.
 
 
-### 16.12. RAID 0 (пункты 11.1–11.3)
 
-> 11.1. Используйте хост DATA;
->
-> 11.2. Добавьте 2 дополнительных диска по 10 ГБ к хосту DATA;
->
-> 11.3. Диски сгруппируйте в исполнении RAID 0;
+## Этап 17. NODE — Альт Виртуализация (кроме доверенного HTTPS)
 
-> [!CAUTION]
-> **Имена дисков на каждом стенде могут отличаться!** Нельзя копировать команду создания RAID без предварительной проверки. На нашем стенде системный диск — /dev/sdc (20 ГБ, разделы swap и ext4, смонтированный в /), дополнительные диски — /dev/sda и /dev/sdb (по 10 ГБ). На другом стенде системным может оказаться /dev/sda или /dev/sdb. Сверьте размер, тип, разделы, точки монтирования, модель и серийный номер (если доступен). Не используйте системный диск, его разделы, занятые диски и носители с необходимыми данными. Имена в команде ниже — пример для проверенного учебного стенда, а не универсальные значения. После перезагрузки имена также могут измениться. Конфигурацию массива сохраняйте по UUID.
+> 10.1. В качестве сервера виртуализации используйте NODE:
+>
+> 10.2. На узле настройте сетевой мост:
+>
+> 10.2.1. Используйте имя vmbr0;
+>
+> 10.2.2. Настройте взаимосвязь сетевого моста с сетью COD;
+>
+> 10.2.3. Назначьте сетевому мосту IP адрес.
+>
+> 10.3. Добавьте цели iSCSI:
+>
+> 10.3.1. Используйте ID с именем iscsi;
+>
+> 10.3.2. Не используйте LUN напрямую.
+>
+> 10.4. При обращении с COD-ADMIN к веб-интерфейсу сервера виртуализации, не должно отображаться ошибок и предупреждений:
+>
+> 10.4.1. Используйте сертификаты центра сертификации;
+>
+> 10.4.2. Веб интерфейс должен быть доступен как по DNS имени, так и по IP адресу.
+
+### 17.1–17.6. Диагностика
+
+На NODE, не на внешнем гипервизоре. На тренировочном стенде установлена ALT Virtualization PVE Edition 11.1 p11, PVE 9.1-4/alt1, ядро 6.12.74-6.12-alt1. Настройки установщика не являются частью конкурсного решения. На чемпионате исходные имя и сеть могут быть пустыми или другими. Ниже приведены команды для настройки; на стенде мост и короткое имя уже существовали, поэтому создание из пустой конфигурации и изменение короткого имени фактически не проверялись.
 
 ```bash
-lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL
-findmnt /
-ls -l /dev/disk/by-id/
-cat /proc/mdstat
-# Только после определения двух дополнительных дисков; здесь sda и sdb — пример:
-wipefs -n /dev/sda /dev/sdb
-mdadm --examine /dev/sda /dev/sdb
+hostname -f
+cat /etc/os-release
+pveversion
+uname -r
+ip -br a
+ip -br link
+ip route
 ```
 
-На нашем стенде два дополнительных диска уже предоставлены организатором, сигнатуры и метаданные RAID не обнаружены. Только после проверки фактических имён выполняем от root на DATA:
+![node-system-network-before](images/module-B/10/node-system-network-before.png)
 
 ```bash
-mdadm --create /dev/md0 --level=0 --raid-devices=2 --metadata=1.2 /dev/sda /dev/sdb
-cat /proc/mdstat
-mdadm --detail /dev/md0
+cat /etc/network/interfaces
+ls -la /etc/net/ifaces/
+cat /etc/hosts
+cat /etc/resolv.conf
+command -v ifreload
+systemctl is-active network
+systemctl is-active networking
+```
+
+![node-network-config-before](images/module-B/10/node-network-config-before.png)
+
+Используется ifupdown2, networking active, ETCNet не используется.
+
+```bash
+apt-repo list
+rpm -q chrony sudo openssh-server open-iscsi ifupdown2
+```
+
+![node-packages-before](images/module-B/10/node-packages-before.png)
+
+```bash
+pvesm status
+cat /etc/pve/storage.cfg
 lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
+pvs
+vgs
+lvs
 ```
 
-Подтверждены RAID 0, 19.98 GiB, два активных диска, Failed Devices 0, State clean, chunk 512 KiB. Файловую систему не создаём: массив предназначен для блочного хранилища iSCSI.
-
-```bash
-if [ -f /etc/mdadm.conf ]; then
-    cp -a /etc/mdadm.conf /root/mdadm.conf.bak
-fi
-ARRAY_LINE="$(mdadm --detail --scan /dev/md0)"
-if [ -n "$ARRAY_LINE" ]; then
-    grep -Fxq "$ARRAY_LINE" /etc/mdadm.conf 2>/dev/null || echo "$ARRAY_LINE" >> /etc/mdadm.conf
-fi
-mdadm --detail --scan
-cat /etc/mdadm.conf
-```
-
-Запись ARRAY с UUID подтверждена. Восстановление после перезагрузки ещё не проверялось. Скриншоты и остальные подразделы этапа будут добавлены после загрузки файлов. iSCSI настроен на DATA (см. следующий подраздел); FTP ещё предстоит.
-
-
-### 16.14. iSCSI (пункты 11.4–11.4.1)
-
-> 11.4. Используйте протокол iSCSI:
->
-> 11.4.1. Используйте имя цели iqn.2026-<ТЕКУЩИЙ_МЕСЯЦ>.prof.ssa.cod:data
-
-> [!IMPORTANT]
-> Месяц в IQN цели выбирается согласно конкурсному заданию. На стенде в декабре 2026 года использован 12. Не копируйте месяц автоматически. Год 2026 указан в самом задании.
-
-На DATA (192.168.20.2) от root, после создания RAID 0 и установки targetcli:
-
-```bash
-targetcli ls
-targetcli /backstores/block create name=data dev=/dev/md0
-targetcli /backstores/block ls
-targetcli /iscsi create iqn.2026-12.prof.ssa.cod:data
-targetcli /iscsi ls
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/luns create /backstores/block/data
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/luns ls
-```
-
-Проверяем автоматически созданный портал:
-
-```bash
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
-```
-
-На targetcli 3.0.2 был создан [::0]:3260. Попытка удалить 0.0.0.0 завершилась No such NetworkPortal, а создание конкретного IPv4-портала при существующем wildcard — Invalid argument. Удаляем фактически существующий портал (если на другом стенде отображается 0.0.0.0, используем его вместо ::0):
-
-```bash
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals delete ::0 3260
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals create 192.168.20.2 3260
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/portals ls
-ss -lntp | grep ':3260'
-```
-
-> [!CAUTION]
-> **IQN инициатора на конкурсном стенде будет отличаться.** Его нужно получить непосредственно на NODE, а не на DATA. Не копируйте лабораторный IQN из примера. На NODE от root выполните:
+![node-storage-before](images/module-B/10/node-storage-before.png)
 
 ```bash
 cat /etc/iscsi/initiatorname.iscsi
+iscsiadm --version
+systemctl status iscsid --no-pager
+iscsiadm -m session
 ```
 
-Скопируйте значение после InitiatorName= целиком, без самого префикса. Если файла нет, проверьте наличие и настройку iSCSI-инициатора на NODE. Не заменяйте существующий IQN произвольно.
+![node-iscsi-initiator-check](images/module-B/10/node-iscsi-initiator-check.png)
 
-На DATA создаём ACL, подставляя фактическое значение с NODE. Следующая команда содержит только пример с нашего стенда:
+IQN инициатора всегда считывать на фактическом NODE; пример ALT: iqn.2001-04.ru.alt:01:cedbf6d27813.
 
 ```bash
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls create iqn.1993-08.org.debian:01:2a6346851967
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1 set attribute generate_node_acls=0 authentication=0
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls ls
+systemctl is-active pve-cluster pvedaemon pveproxy pvestatd
+ss -lntp | grep ':8006'
 ```
 
-Подтверждён mapped_lun0 с доступом rw. ACL по IQN не является криптографической аутентификацией; CHAP в задании не указан.
+![node-pve-services-before](images/module-B/10/node-pve-services-before.png)
 
-Сохранение и зависимости systemd:
+### 17.7. Имя узла
+
+На локальной консоли root. Проверить, что узел одиночный, без ВМ и контейнеров. Если имеется /etc/pve/corosync.conf, не применять процедуру переименования одиночного узла.
 
 ```bash
-targetcli saveconfig
-systemctl cat target.service
-mkdir -p /etc/systemd/system/target.service.d
-cat > /etc/systemd/system/target.service.d/override.conf <<'EOF'
-[Unit]
-Requires=dev-md0.device
-After=dev-md0.device network.service network-online.target
-Wants=network-online.target
+hostname
+hostname -f
+cat /etc/hostname
+cat /etc/hosts
+qm list
+pct list
+ls -l /etc/pve/nodes/
+```
+
+![node-hostname-before](images/module-B/10/node-hostname-before.png)
+
+```bash
+cp -a /etc/hostname /root/hostname.before-cod.bak
+cp -a /etc/hosts /root/hosts.before-cod.bak
+hostnamectl set-hostname node.cod.ssa.prof
+```
+
+![node-hostname-set](images/module-B/10/node-hostname-set.png)
+
+Для чистого узла записать следующее (сохранить иные необходимые записи, если они есть):
+
+```bash
+cat > /etc/hosts <<'EOF'
+127.0.0.1 localhost.localdomain localhost
+192.168.10.4 node.cod.ssa.prof node
+
+::1 localhost ip6-localhost ip6-loopback
+ff02::1 ip6-allnodes
+ff02::2 ip6-allrouters
 EOF
-systemctl daemon-reload
-systemctl cat target.service
-systemctl status dev-md0.device --no-pager
-targetcli saveconfig
-systemctl enable target.service
-targetcli ls
-systemctl is-enabled target.service
-ss -lntp | grep ':3260'
-ls -lh /etc/target/saveconfig.json
 ```
 
-Подтверждены backstore data на /dev/md0, LUN 0, единственный ACL NODE, портал 192.168.20.2:3260, сохранённый saveconfig.json и автозагрузка target.service. Службу восстановления пока не запускали: конфигурация LIO уже активна в ядре. Проверка после перезагрузки и подключение NODE ещё предстоят.
-
-### 16.15. FTP (пункты 11.5–11.5.3) — подготовка
-
-> 11.5. Установите Very Secure FTP Daemon:
->
-> 11.5.1. Включите анонимный доступ;
->
-> 11.5.2. Разрешите подключение с хоста COD-ADMIN;
->
-> 11.5.3. Корневой каталог FTP должен быть /var/ftp/.
+![node-hosts-config](images/module-B/10/node-hosts-config.png)
 
 ```bash
-rpm -q vsftpd
-rpm -qc vsftpd
-systemctl cat vsftpd.service
-ls -ld /var/ftp
+hostnamectl
+cat /etc/hostname
+cat /etc/hosts
+getent hosts node.cod.ssa.prof
 ```
 
-На стенде установлен vsftpd 3.0.5-alt1. В списке RPM присутствует /etc/vsftpd/conf, но ExecStart службы явно указывает /etc/vsftpd.conf. Перед редактированием проверяем оба пути и возможную символическую ссылку. Настройка и функциональная проверка ещё не выполнены. Скриншоты этапа добавляются после загрузки архива.
+![node-hostname-config](images/module-B/10/node-hostname-config.png)
+
+Если короткое имя действительно отличается от node, после настройки сети выполнить контрольную перезагрузку пустого одиночного узла и проверить /etc/pve/local, службы и каталог nodes/node. Не удалять старые каталоги с конфигурациями ВМ. Такой сценарий требует дополнительной практической проверки; на нашем стенде короткое имя node уже было правильным.
+
+### 17.8. Мост vmbr0 с нуля
+
+
+```bash
+ip -br link
+ip -br a
+bridge link
+```
+
+![node-bridge-before](images/module-B/10/node-bridge-before.png)
+
+**Имя физического интерфейса может отличаться!** На стенде ens18. Подставить фактическое имя порта сети COD. Порт COD-SW-CORE работает в Access VLAN 10, тегирование на NODE не требуется. На чистом узле выполнить на консоли; при наличии других необходимых интерфейсов сохранить их конфигурацию.
+
+```bash
+cp -a /etc/network/interfaces /root/interfaces.before-cod.bak
+cat > /etc/network/interfaces <<'EOF'
+auto lo
+iface lo inet loopback
+
+iface ens18 inet manual
+
+auto vmbr0
+iface vmbr0 inet static
+        address 192.168.10.4/24
+        gateway 192.168.10.1
+        bridge-ports ens18
+        bridge-stp off
+        bridge-fd 0
+        dns-nameservers 192.168.10.3
+        dns-search cod.ssa.prof
+
+source /etc/network/interfaces.d/*
+EOF
+```
+
+![node-vmbr0-config-create](images/module-B/10/node-vmbr0-config-create.png)
+
+```bash
+cat /etc/network/interfaces
+```
+
+![node-vmbr0-config](images/module-B/10/node-vmbr0-config.png)
+
+```bash
+ifreload -a
+printf 'search cod.ssa.prof\nnameserver 192.168.10.3\n' | resolvconf -a vmbr0
+resolvconf -u
+hostname -f
+ip -br a
+ip route
+bridge link
+cat /etc/resolv.conf
+systemctl is-active networking
+```
+
+![node-network-final-check](images/module-B/10/node-network-final-check.png)
+
+IP назначается мосту, а не физическому порту. DNS задаётся в interfaces; resolv.conf генерируется автоматически.
+
+### 17.9. Проверка связности и PVE
+
+```bash
+ping -c 3 192.168.10.1
+ping -c 3 cod-srv.cod.ssa.prof
+ping -c 3 data.cod.ssa.prof
+ping -c 3 44.44.44.44
+ping -c 3 77.88.8.8
+ping -4 -c 3 ya.ru
+```
+
+![node-connectivity-check](images/module-B/10/node-connectivity-check.png)
+
+```bash
+hostname -s
+hostname -f
+getent ahostsv4 node.cod.ssa.prof
+ip route get 44.44.44.44
+ping -4 -c 5 -W 2 44.44.44.44
+```
+
+![node-hostname-ipv4-check](images/module-B/10/node-hostname-ipv4-check.png)
+
+Первый ping до GW-CORE не ответил; повторный — 5/5, IPv4 имени 192.168.10.4.
+
+```bash
+ls -l /etc/pve/nodes/
+readlink /etc/pve/local
+systemctl is-active pve-cluster pvedaemon pveproxy pvestatd
+pvesm status
+ss -lntp | grep ':8006'
+```
+
+![node-pve-services-check](images/module-B/10/node-pve-services-check.png)
+
+### 17.10. Master и sudo
+
+Пакеты установлены. При отсутствии пакетов сначала apt-get update и apt-get install -y chrony sudo openssh-server open-iscsi. Только при медленном или недоступном зеркале p11:
+
+```bash
+cp -a /etc/apt /root/apt-backup-$(date +%F-%H%M%S)
+find /etc/apt -type f -name '*.list' -exec sed -i -E 's|https?://ftp\.altlinux\.org(/pub/distributions/ALTLinux)?|http://mirror.yandex.ru/altlinux|g' {} +
+apt-repo list
+time apt-get update
+```
+
+
+
+На NODE смена зеркала не выполнялась; старое сообщение об ошибке обновления пакетов в GUI не диагностировано. Не делать dist-upgrade.
+
+```bash
+id master >/dev/null 2>&1 || useradd -m -s /bin/bash master
+passwd master
+usermod -aG wheel master
+control sudo wheelonly
+```
+
+![node-master-create](images/module-B/01/node-master-create.png)
+
+```bash
+mkdir -p /etc/sudoers.d
+echo 'master ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/99-master
+chown root:root /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers.d/99-master /etc/sudoers
+for file in /etc/sudoers.d/99-sudopw /etc/sudoers.d/zfs
+do
+    if [ -f "$file" ]; then
+        chown root:root "$file"
+        chmod 0400 "$file"
+    fi
+done
+visudo -c
+```
+
+![node-sudo-config](images/module-B/01/node-sudo-config.png)
+
+![node-sudo-permissions-fix](images/module-B/01/node-sudo-permissions-fix.png)
+
+![node-sudo-universal-fix](images/module-B/01/node-sudo-universal-fix.png)
+
+Первые два снимка показывают диагностику и исправление прав zfs; универсальный блок проверен. Не удалять штатные правила Ceph/ZFS.
+
+```bash
+id master
+control sudo
+ls -l /etc/sudoers.d/
+visudo -c
+sudo -l -U master
+```
+
+![node-master-sudo-check](images/module-B/01/node-master-sudo-check.png)
+
+```bash
+su - master
+sudo -k
+sudo whoami
+```
+
+![node-master-sudo-test](images/module-B/01/node-master-sudo-test.png)
+
+Получен root. Выйти из оболочки master командой exit.
+
+### 17.11. SSH
+
+```bash
+sshd -t && systemctl enable --now sshd
+systemctl is-active sshd
+systemctl is-enabled sshd
+sshd -T | grep -E '^(port|permitrootlogin|passwordauthentication) '
+ss -lntp | grep ':22'
+```
+
+![node-ssh-config-check](images/module-B/01/node-ssh-config-check.png)
+
+На COD-ADMIN:
+
+```bash
+ssh master@node.cod.ssa.prof
+sudo -i
+whoami
+hostname -f
+ip -br a
+```
+
+![node-ssh-remote-sudo-check](images/module-B/01/node-ssh-remote-sudo-check.png)
+
+После переустановки при изменении SSH-ключа сверить новый отпечаток на консоли NODE (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub), только затем удалить устаревшие записи known_hosts через ssh-keygen -R node.cod.ssa.prof и ssh-keygen -R 192.168.10.4.
+
+### 17.12. NTP
+
+```bash
+timedatectl set-timezone Europe/Moscow
+cp -a /etc/chrony.conf /root/chrony.conf.bak
+control chrony client
+sed -i -E 's/^[[:space:]]*(pool|server|peer|local|allow)[[:space:]]/#&/' /etc/chrony.conf
+echo 'server 44.44.44.44 iburst' >> /etc/chrony.conf
+systemctl enable --now chronyd
+systemctl restart chronyd
+chronyc waitsync 30
+```
+
+![node-ntp-config](images/module-B/09/node-ntp-config.png)
+
+```bash
+control chrony
+grep -Ev '^#|^$' /etc/chrony.conf
+timedatectl
+chronyc sources -n
+chronyc tracking
+systemctl is-active chronyd
+systemctl is-enabled chronyd
+```
+
+![node-ntp-check](images/module-B/09/node-ntp-check.png)
+
+### 17.13–17.14. ACL и обнаружение iSCSI
+
+На тренировочном стенде после замены Debian на ALT изменился IQN. На чемпионате сразу использовать фактический InitiatorName из 17.1–17.6. На DATA, только если нет активных сессий, выполнена замена старого ACL (пример, не универсальная команда):
+
+```bash
+targetcli sessions
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls create iqn.2001-04.ru.alt:01:cedbf6d27813
+targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls delete iqn.1993-08.org.debian:01:2a6346851967
+targetcli saveconfig
+targetcli ls
+targetcli sessions
+```
+
+![data-iscsi-alt-node-acl-check](images/module-B/11/data-iscsi-alt-node-acl-check.png)
+
+На NODE (месяц цели сверить с заданием и DATA):
+
+```bash
+systemctl start iscsid
+iscsiadm -m discovery -t sendtargets -p 192.168.20.2:3260
+pvesm scan iscsi 192.168.20.2
+```
+
+![node-iscsi-discovery](images/module-B/10/node-iscsi-discovery.png)
+
+### 17.15–17.16. Добавление iSCSI
+
+```bash
+systemctl enable --now iscsid
+systemctl is-active iscsid
+systemctl is-enabled iscsid
+```
+
+![node-iscsid-service-check](images/module-B/10/node-iscsid-service-check.png)
+
+На COD-ADMIN открыть https://node.cod.ssa.prof:8006, войти root@pam. Предупреждение сертификата устраняется на этапе CA.
+![cod-admin-node-web-access](images/module-B/10/cod-admin-node-web-access.png)
+
+Datacenter → Storage → Add → iSCSI. ID iscsi, Portal 192.168.20.2, Target выбрать обнаруженный iqn.2026-12.prof.ssa.cod:data, Enable включён, Use LUNs directly **выключен**.
+![node-iscsi-storage-add](images/module-B/10/node-iscsi-storage-add.png)
+
+Альтернативная команда (не выполнять после создания через GUI, отдельно не проверялась):
+
+```bash
+pvesm add iscsi iscsi --portal 192.168.20.2 --target iqn.2026-12.prof.ssa.cod:data --content none
+```
+
+
+
+```bash
+cat /etc/pve/storage.cfg
+pvesm status
+iscsiadm -m session
+```
+
+![node-iscsi-storage-config-check](images/module-B/10/node-iscsi-storage-config-check.png)
+
+Подтверждены content none и активная сессия; нулевой размер базового хранилища при content none нормален.
+
+```bash
+iscsiadm -m session -P 3
+```
+
+![node-iscsi-session-check](images/module-B/10/node-iscsi-session-check.png)
+
+```bash
+lsblk -o NAME,SIZE,TYPE,FSTYPE,TRAN,MOUNTPOINTS
+ls -l /dev/disk/by-path/ | grep iscsi
+pvs
+vgs
+lvs
+```
+
+![node-iscsi-disk-check](images/module-B/10/node-iscsi-disk-check.png)
+
+### 17.17–17.19. LVM поверх iSCSI
+
+**Не использовать имя /dev/sdb вслепую.** Сверить транспорт iscsi, LUN 0, портал, размер и путь by-path. Системный /dev/sda (40 GiB, VG pve) не трогать. На нашем NODE LUN — /dev/sdb (20 GiB). Только после идентификации:
+
+```bash
+lsblk -o NAME,SIZE,TYPE,FSTYPE,TRAN,MOUNTPOINTS
+ls -l /dev/disk/by-path/ | grep iscsi
+wipefs -n /dev/sdb
+pvs
+```
+
+![node-iscsi-lvm-preflight](images/module-B/10/node-iscsi-lvm-preflight.png)
+
+Если сигнатуры отсутствуют и диск не используется: Datacenter → Storage → Add → LVM (не LVM-Thin). ID iscsi-lvm, Base storage iscsi, Base volume CH 00 ID 0 LUN 0, Volume group vg_iscsi, Content Disk image, Container, Enable yes, Shared no. Имена LVM выбраны самостоятельно. PVE создаёт PV и VG; вручную pvcreate не нужен.
+![node-lvm-storage-add](images/module-B/10/node-lvm-storage-add.png)
+
+![node-all-storages-check](images/module-B/10/node-all-storages-check.png)
+
+```bash
+pvs
+vgs
+lvs
+lsblk -o NAME,SIZE,TYPE,FSTYPE,TRAN,MOUNTPOINTS
+cat /etc/pve/storage.cfg
+pvesm status
+iscsiadm -m session
+```
+
+![node-lvm-volume-group-check](images/module-B/10/node-lvm-volume-group-check.png)
+
+![node-lvm-storage-final-check](images/module-B/10/node-lvm-storage-final-check.png)
+
+Параметр base содержит уникальный SCSI-идентификатор LUN. На конкурсе он будет другим; GUI подставляет фактический идентификатор. Не копировать из снимка. Группа vg_iscsi 19,98 GiB, хранилище active. На DATA:
+
+```bash
+targetcli sessions
+cat /proc/mdstat
+```
+
+![data-iscsi-node-session-check](images/module-B/11/data-iscsi-node-session-check.png)
+
+### 17.21. Восстановление после перезагрузки
+
+На пустом NODE без работающих ВМ и контейнеров выполнены sync и systemctl reboot. DATA не перезагружался. После входа по SSH:
+
+```bash
+hostname -f
+uptime
+ip -br a
+ip route
+cat /etc/resolv.conf
+systemctl is-active networking sshd chronyd iscsid
+systemctl is-active pve-cluster pvedaemon pveproxy pvestatd
+chronyc sources -n
+```
+
+![node-services-after-reboot](images/module-B/10/node-services-after-reboot.png)
+
+```bash
+pvesm status
+iscsiadm -m session
+pvs
+vgs
+ls -l /dev/disk/by-path/ | grep iscsi
+```
+
+![node-storage-after-reboot](images/module-B/10/node-storage-after-reboot.png)
+
+![node-web-after-reboot](images/module-B/10/node-web-after-reboot.png)
+
+Все службы и хранилища восстановились автоматически.
+
+### 17.22. Функциональный тест LVM
+
+Проверить свободный VMID 999, отсутствие тестового тома, доступность хранилища:
+
+```bash
+qm list
+pct list
+pvesm list iscsi-lvm
+pvesm alloc iscsi-lvm 999 vm-999-disk-0 1G --format raw
+pvesm list iscsi-lvm
+lvs vg_iscsi
+vgs vg_iscsi
+```
+
+![node-iscsi-lvm-allocation-test](images/module-B/10/node-iscsi-lvm-allocation-test.png)
+
+Удалить исключительно созданный тестовый том:
+
+```bash
+pvesm free iscsi-lvm:vm-999-disk-0
+pvesm list iscsi-lvm
+vgs vg_iscsi
+pvesm status
+```
+
+![node-iscsi-lvm-free-test](images/module-B/10/node-iscsi-lvm-free-test.png)
+
+![node-web-final-check](images/module-B/10/node-web-final-check.png)
+
+Выделение и удаление 1 GiB подтверждены; свободное место 19,98 GiB восстановлено. Предупреждения File descriptor leaked не помешали удалению. Тест чтения/записи данных внутри гостевой ВМ не проводился.
+
+### 17.23. Доступ по IP и DNS
+
+На COD-ADMIN открыть https://192.168.10.4:8006 и https://node.cod.ssa.prof:8006. Оба адреса проверены. 
+![cod-admin-node-web-ip](images/module-B/10/cod-admin-node-web-ip.png)
+
+Пункты 10.1–10.3.2 и доступ по двум адресам подтверждены. Доверенный HTTPS (10.4–10.4.1) остаётся до настройки CA; наличие исключения в браузере не считать выполнением требования. 
