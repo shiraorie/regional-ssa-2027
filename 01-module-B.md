@@ -3940,3 +3940,283 @@ ls -la /var/lib/bind/zone
 ![Каталог зон BIND](images/module-B/07/cod-srv-bind-zone-directory.png)
 
 Штатная конфигурация подключает options.conf, rndc.conf и local.conf. DNS по умолчанию слушает loopback; каталог зон доступен через /etc/bind/zone. Подготовка завершена, пользовательские зоны и запуск службы ещё не проверены.
+
+## Этап 12. DNS на COD-SRV (7.2)
+
+> 7.2. Настройте COD-SRV в качестве DNS сервера:
+> 7.2.1. DNS-сервер должен обслуживать зону cod.ssa.prof:
+> 7.2.1.1. Обеспечьте определение имён в соответствии с таблицей 9.
+> 7.2.2. В качестве внешнего DNS сервера используйте GW-CORE.
+
+### 12.1. Параметры BIND
+
+```bash
+cp -a /etc/bind /root/bind-backup-$(date +%F-%H%M%S)
+nano /etc/bind/options.conf
+```
+
+Внутри существующего options заменить одноимённые директивы (не дублировать):
+
+```conf
+listen-on { 127.0.0.1; 192.168.10.3; };
+listen-on-v6 { none; };
+recursion yes;
+allow-query { localhost; 192.168.10.0/24; 192.168.20.0/24; 212.78.93.0/24; };
+allow-recursion { localhost; 192.168.10.0/24; 192.168.20.0/24; 212.78.93.0/24; };
+allow-transfer { none; };
+forwarders { 44.44.44.44; };
+forward only;
+dnssec-validation no;
+```
+
+![cod-srv-bind-options-config](images/module-B/07/cod-srv-bind-options-config.png)
+
+В учебном стенде DNSSEC-валидация отключена; это не обязательное условие для внутренних зон.
+### 12.2. TSIG и каталог зон
+
+```bash
+named-checkconf
+umask 077
+tsig-keygen -a hmac-sha256 kea-ddns > /etc/bind/kea-ddns.key
+chown root:named /etc/bind/kea-ddns.key
+chmod 0640 /etc/bind/kea-ddns.key
+umask 022
+ls -l /etc/bind/kea-ddns.key
+grep -E 'key |algorithm' /etc/bind/kea-ddns.key
+```
+
+![cod-srv-ddns-key-create](images/module-B/07/cod-srv-ddns-key-create.png)
+
+
+```bash
+mkdir -p /etc/bind/zone/dynamic
+chown named:named /etc/bind/zone/dynamic
+chmod 0750 /etc/bind/zone/dynamic
+ls -ld /etc/bind/zone/dynamic
+```
+
+![cod-srv-bind-dynamic-directory](images/module-B/07/cod-srv-bind-dynamic-directory.png)
+
+### 12.3. Файлы зон
+
+```bash
+cat > /etc/bind/zone/dynamic/cod.ssa.prof <<'EOF'
+$TTL 3600
+@ IN SOA cod-srv.cod.ssa.prof. admin.cod.ssa.prof. (
+    2026121101
+    3600
+    900
+    604800
+    300
+)
+@ IN NS cod-srv.cod.ssa.prof.
+cod-srv IN A 192.168.10.3
+cod-sw-core IN A 192.168.10.2
+node IN A 192.168.10.4
+srv1 IN A 192.168.10.5
+srv2 IN A 192.168.10.6
+data IN A 192.168.20.2
+EOF
+cat /etc/bind/zone/dynamic/cod.ssa.prof
+```
+
+![cod-srv-dns-forward-zone](images/module-B/07/cod-srv-dns-forward-zone.png)
+
+```bash
+cat > /etc/bind/zone/dynamic/192.168.10.rev <<'EOF'
+$TTL 3600
+@ IN SOA cod-srv.cod.ssa.prof. admin.cod.ssa.prof. (
+    2026121101
+    3600
+    900
+    604800
+    300
+)
+@ IN NS cod-srv.cod.ssa.prof.
+2 IN PTR cod-sw-core.cod.ssa.prof.
+3 IN PTR cod-srv.cod.ssa.prof.
+4 IN PTR node.cod.ssa.prof.
+5 IN PTR srv1.cod.ssa.prof.
+6 IN PTR srv2.cod.ssa.prof.
+EOF
+cat /etc/bind/zone/dynamic/192.168.10.rev
+```
+
+![cod-srv-dns-reverse-cod-zone](images/module-B/07/cod-srv-dns-reverse-cod-zone.png)
+
+```bash
+cat > /etc/bind/zone/dynamic/192.168.20.rev <<'EOF'
+$TTL 3600
+@ IN SOA cod-srv.cod.ssa.prof. admin.cod.ssa.prof. (
+    2026121101
+    3600
+    900
+    604800
+    300
+)
+@ IN NS cod-srv.cod.ssa.prof.
+2 IN PTR data.cod.ssa.prof.
+EOF
+cat /etc/bind/zone/dynamic/192.168.20.rev
+```
+
+![cod-srv-dns-reverse-data-zone](images/module-B/07/cod-srv-dns-reverse-data-zone.png)
+
+Адреса NODE, DATA, SRV1, SRV2 пока зарезервированы; записи COD-ADMIN создаст DDNS.
+
+```bash
+chown named:named /etc/bind/zone/dynamic/*
+chmod 0640 /etc/bind/zone/dynamic/*
+cat >> /etc/bind/local.conf <<'EOF'
+
+include "/etc/bind/kea-ddns.key";
+
+zone "cod.ssa.prof" IN {
+    type master;
+    file "dynamic/cod.ssa.prof";
+    update-policy {
+        grant kea-ddns name cod-admin.cod.ssa.prof. A DHCID;
+    };
+};
+zone "10.168.192.in-addr.arpa" IN {
+    type master;
+    file "dynamic/192.168.10.rev";
+    update-policy {
+        grant kea-ddns zonesub PTR;
+    };
+};
+zone "20.168.192.in-addr.arpa" IN {
+    type master;
+    file "dynamic/192.168.20.rev";
+    allow-update { none; };
+};
+EOF
+cat /etc/bind/local.conf
+```
+
+![cod-srv-bind-local-config](images/module-B/07/cod-srv-bind-local-config.png)
+
+Добавление local.conf выполняется один раз. Политика прямой зоны допускает обновление только COD-ADMIN; обратная зона допускает PTR по ключу. DDNS ещё не проверен.
+### 12.4. Проверка и запуск
+
+```bash
+named-checkzone cod.ssa.prof /etc/bind/zone/dynamic/cod.ssa.prof
+named-checkzone 10.168.192.in-addr.arpa /etc/bind/zone/dynamic/192.168.10.rev
+named-checkzone 20.168.192.in-addr.arpa /etc/bind/zone/dynamic/192.168.20.rev
+named-checkconf -z
+```
+
+![cod-srv-bind-zones-check](images/module-B/07/cod-srv-bind-zones-check.png)
+
+
+```bash
+systemctl enable --now bind
+systemctl restart bind
+systemctl is-active bind
+systemctl is-enabled bind
+ss -lntup | grep ':53'
+rndc status
+```
+
+![cod-srv-bind-service-check](images/module-B/07/cod-srv-bind-service-check.png)
+
+
+```bash
+dig @192.168.10.3 cod-srv.cod.ssa.prof A +short
+dig @192.168.10.3 cod-sw-core.cod.ssa.prof A +short
+dig @192.168.10.3 node.cod.ssa.prof A +short
+dig @192.168.10.3 data.cod.ssa.prof A +short
+dig @192.168.10.3 srv1.cod.ssa.prof A +short
+dig @192.168.10.3 srv2.cod.ssa.prof A +short
+```
+
+![cod-srv-dns-forward-check](images/module-B/07/cod-srv-dns-forward-check.png)
+
+
+```bash
+dig @192.168.10.3 -x 192.168.10.2 +short
+dig @192.168.10.3 -x 192.168.10.3 +short
+dig @192.168.10.3 -x 192.168.10.4 +short
+dig @192.168.10.3 -x 192.168.10.5 +short
+dig @192.168.10.3 -x 192.168.10.6 +short
+dig @192.168.10.3 -x 192.168.20.2 +short
+```
+
+![cod-srv-dns-reverse-check](images/module-B/07/cod-srv-dns-reverse-check.png)
+
+На COD-SRV (не GW-CORE):
+
+```bash
+dig @192.168.10.3 gw-core.ssa.prof A +short
+dig @192.168.10.3 gw-1.ssa.prof A +short
+dig @192.168.10.3 provider-sw.ssa.prof A +short
+dig @192.168.10.3 ya.ru A +short
+```
+
+![cod-srv-dns-forwarding-check](images/module-B/07/cod-srv-dns-forwarding-check.png)
+
+GW-CORE не должен обращаться напрямую к частной подсети COD; не добавляем её в BGP ради проверки.
+### 12.5. Системный DNS устройств COD
+COD-SRV:
+
+```bash
+cat > /etc/net/ifaces/ens18/resolv.conf <<'EOF'
+search cod.ssa.prof
+nameserver 127.0.0.1
+EOF
+resolvconf -a ens18 < /etc/net/ifaces/ens18/resolv.conf
+resolvconf -u
+hostname -f
+cat /etc/resolv.conf
+getent ahostsv4 cod-sw-core.cod.ssa.prof
+getent ahostsv4 gw-core.ssa.prof
+ping -4 -c 3 ya.ru
+```
+
+![cod-srv-local-dns-check](images/module-B/07/cod-srv-local-dns-check.png)
+
+COD-SW-CORE:
+
+```bash
+cat > /etc/net/ifaces/MGMT/resolv.conf <<'EOF'
+search cod.ssa.prof
+nameserver 192.168.10.3
+EOF
+resolvconf -a MGMT < /etc/net/ifaces/MGMT/resolv.conf
+resolvconf -u
+hostname -f
+cat /etc/resolv.conf
+dig cod-srv.cod.ssa.prof A +short
+dig gw-core.ssa.prof A +short
+dig -x 192.168.10.3 +short
+ping -c 3 cod-srv.cod.ssa.prof
+ping -4 -c 3 ya.ru
+```
+
+![cod-sw-core-dns-final-check](images/module-B/07/cod-sw-core-dns-final-check.png)
+
+COD-GW:
+
+```text
+enable
+configure terminal
+no ip name-server 44.44.44.44
+ip name-server 192.168.10.3
+ip domain-lookup
+ip domain-name cod.ssa.prof
+end
+write memory
+```
+
+![cod-gw-dns-final-config](images/module-B/07/cod-gw-dns-final-config.png)
+
+
+```text
+ping cod-srv.cod.ssa.prof
+ping cod-sw-core.cod.ssa.prof
+ping gw-core.ssa.prof
+```
+
+![cod-gw-dns-final-check](images/module-B/07/cod-gw-dns-final-check.png)
+
+Статические A/PTR, пересылка и системный DNS проверены. Перезагрузка не проводилась. DDNS и доступ со всех будущих хостов ещё предстоит проверить.
