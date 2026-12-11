@@ -3760,3 +3760,177 @@ show users localdb
 ![cod-gw-admin-deactivated](images/module-B/01/cod-gw-admin-deactivated.png)
 
 Итог: удалённый доступ master, административная роль, профиль безопасности, DNS, Интернет и NTP (источник stratum 5, Europe/Moscow) подтверждены. Повторный вход после деактивации admin и перезагрузка отдельно не проверялись. Пароль на иллюстрации является учётными данными учебного стенда; не использовать его в продуктивной инфраструктуре.
+
+## Этап 11. COD-SRV: базовая настройка и подготовка DNS
+
+### 11.1. Адресация (пункт 4)
+
+```bash
+hostname -f
+cat /etc/os-release
+ip -br a
+ip -br link
+ip route
+cat /etc/resolv.conf
+```
+
+![cod-srv-network-before](images/module-B/04/cod-srv-network-before.png)
+
+
+```bash
+rpm -q bind bind-utils sudo openssh-server chrony
+ls -la /etc/net/ifaces/
+lsblk
+```
+
+![cod-srv-packages-before](images/module-B/07/cod-srv-packages-before.png)
+
+ALT Server 11, ens18, access VLAN 10. Выбран статический адрес 192.168.10.3/24.
+
+```bash
+cp -a /etc/net /root/net-backup-$(date +%F-%H%M%S)
+cat > /etc/net/ifaces/ens18/options <<'EOF'
+TYPE=eth
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+echo '192.168.10.3/24' > /etc/net/ifaces/ens18/ipv4address
+echo 'default via 192.168.10.1' > /etc/net/ifaces/ens18/ipv4route
+cat > /etc/net/ifaces/ens18/resolv.conf <<'EOF'
+search cod.ssa.prof
+nameserver 44.44.44.44
+EOF
+systemctl restart network
+```
+
+![cod-srv-etcnet-config](images/module-B/04/cod-srv-etcnet-config.png)
+
+
+```bash
+hostname -f
+ip -br a
+ip route
+cat /etc/resolv.conf
+```
+
+![cod-srv-network-check](images/module-B/04/cod-srv-network-check.png)
+
+
+```bash
+ping -c 3 192.168.10.1
+ping -c 3 192.168.10.2
+ping -c 3 44.44.44.44
+ping -c 3 77.88.8.8
+ping -4 -c 3 ya.ru
+```
+
+![cod-srv-connectivity-check](images/module-B/04/cod-srv-connectivity-check.png)
+
+Связность подтверждена; один пакет из трёх потерян при проверке 77.88.8.8, остальные тесты без потерь.
+### 11.2. Пакеты
+
+```bash
+apt-get update
+apt-get install -y bind bind-utils sudo openssh-server
+systemctl daemon-reload
+rpm -q bind bind-utils sudo openssh-server
+ls -la /etc/bind/
+ls -ld /var/lib/bind/zone
+```
+
+![cod-srv-packages-install](images/module-B/07/cod-srv-packages-install.png)
+
+### 11.3. master, sudo, SSH (1.2–1.3)
+
+```bash
+id master >/dev/null 2>&1 || useradd -m -s /bin/bash master
+passwd master
+usermod -aG wheel master
+control sudo wheelonly
+chmod 0400 /etc/sudoers
+chmod 0400 /etc/sudoers.d/99-sudopw
+chown root:root /etc/sudoers.d/99-sudopw
+echo 'master ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers.d/99-master
+chown root:root /etc/sudoers.d/99-master
+```
+
+![cod-srv-master-config](images/module-B/01/cod-srv-master-config.png)
+
+
+```bash
+id master
+control sudo
+ls -l /etc/sudoers.d/
+visudo -c
+sudo -l -U master
+```
+
+![cod-srv-sudo-check](images/module-B/01/cod-srv-sudo-check.png)
+
+
+```bash
+systemctl enable --now sshd
+sshd -t
+sshd -T | grep -E '^(passwordauthentication|permitrootlogin|port|allowusers)'
+systemctl is-active sshd
+systemctl is-enabled sshd
+```
+
+![cod-srv-sshd-config](images/module-B/01/cod-srv-sshd-config.png)
+
+На COD-SW-CORE:
+
+```bash
+ssh -4 -o ConnectTimeout=10 master@192.168.10.3
+```
+
+В SSH-сессии:
+
+```bash
+whoami
+sudo -k
+sudo whoami
+hostname -f
+```
+
+![cod-srv-ssh-master-check](images/module-B/01/cod-srv-ssh-master-check.png)
+
+Подтверждён удалённый вход и sudo. SSH host key совпадает с ключом COD-SW-CORE; вероятная причина — клонирование, в продуктивной среде ключи должны быть уникальны.
+### 11.4. Подготовка BIND (часть 7.2)
+
+```bash
+control bind-chroot
+readlink -f /etc/bind/zone
+grep -E 'directory' /etc/bind/options.conf
+named-checkconf
+```
+
+При ошибке rndc-key:
+
+```bash
+cp -a /etc/bind/rndc.key /root/rndc.key.bak
+rndc-confgen -a -c /etc/bind/rndc.key
+chown root:named /etc/bind/rndc.key
+chmod 0640 /etc/bind/rndc.key
+named-checkconf
+named-checkconf -z
+```
+
+![cod-srv-bind-initial-check](images/module-B/07/cod-srv-bind-initial-check.png)
+
+Исходная конфигурация после исправления ключа проходит проверку. Chroot включён. Зона cod.ssa.prof ещё не создана, BIND не запускался.
+
+```bash
+cat /etc/bind/named.conf
+cat /etc/bind/local.conf
+grep -Ev '^[[:space:]]*(//|#|$)' /etc/bind/options.conf
+ls -ld /var/lib/bind/zone
+ls -la /var/lib/bind/zone
+```
+
+Последние три снимка подготовлены отдельно к загрузке; ссылки добавляются после появления файлов в репозитории. На этом этапе настройка приостановлена.
