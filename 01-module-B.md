@@ -6245,3 +6245,211 @@ ping -c 5 -W 2 212.78.93.2
 ![provider-sw-pub-connectivity-check](images/module-B/06/provider-sw-pub-connectivity-check.png)
 
 Маршрут через 78.23.0.1 dev MGMT, ping 5/5. Базовая конфигурация PUB и связность внутри провайдерской сети подтверждены. Проверка после перезагрузки PUB не проводилась; отдельные прикладные сервисы здесь не настраивались.
+
+
+## Этап 19. Центр сертификации COD и доверенный HTTPS NODE
+
+Настройки выполнены на COD-SRV (ALT Server 11.0), COD-ADMIN (ALT Workstation, MATE) и NODE (ALT Virtualization PVE Edition 11.1). Связанные требования: задание 12 и пункты 10.4–10.4.1. 
+
+### 19.1. Создание CA на COD-SRV
+
+Работать от root. Проверить hostname -f, openssl version и timedatectl. Время должно быть синхронизировано. Создать каталог CA только при первоначальной настройке; существующий ключ и базу выданных сертификатов не перезаписывать.
+
+```bash
+mkdir -p /etc/openssl/CA/{certs,crl,newcerts,private,csr}
+chmod 755 /etc/openssl/CA
+chmod 700 /etc/openssl/CA/private
+cd /etc/openssl/CA
+touch index.txt
+[ -f serial ] || echo 1000 > serial
+[ -f crlnumber ] || echo 1000 > crlnumber
+cat > openssl.cnf <<'EOF'
+[ ca ]
+default_ca = CA_default
+[ CA_default ]
+dir = /etc/openssl/CA
+certs = $dir/certs
+crl_dir = $dir/crl
+new_certs_dir = $dir/newcerts
+database = $dir/index.txt
+serial = $dir/serial
+crlnumber = $dir/crlnumber
+certificate = $dir/certs/ca.crt
+private_key = $dir/private/ca.key
+default_md = sha256
+default_days = 365
+default_crl_days = 30
+policy = policy_server
+x509_extensions = server_cert
+copy_extensions = none
+unique_subject = no
+[ policy_server ]
+countryName = match
+organizationName = match
+organizationalUnitName = optional
+stateOrProvinceName = optional
+localityName = optional
+commonName = supplied
+emailAddress = optional
+[ req ]
+default_bits = 4096
+default_md = sha256
+distinguished_name = ca_dn
+x509_extensions = v3_ca
+prompt = no
+[ ca_dn ]
+C = RU
+O = PROF
+OU = SSA
+CN = COD
+[ v3_ca ]
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
+basicConstraints = critical, CA:true, pathlen:0
+keyUsage = critical, keyCertSign, cRLSign
+[ server_cert ]
+basicConstraints = critical, CA:false
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+EOF
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out private/ca.key
+chmod 600 private/ca.key
+umask 022
+openssl pkey -in private/ca.key -check -noout
+CA_DAYS=$(( ($(date -u -d '+5 years' +%s) - $(date -u +%s)) / 86400 ))
+openssl req -new -x509 -config openssl.cnf -key private/ca.key -sha256 -days "$CA_DAYS" -extensions v3_ca -out certs/ca.crt
+chmod 644 certs/ca.crt
+openssl x509 -in certs/ca.crt -noout -subject -issuer -dates -fingerprint -sha256
+openssl x509 -in certs/ca.crt -noout -ext basicConstraints,keyUsage
+openssl verify -CAfile certs/ca.crt certs/ca.crt
+install -o master -g master -m 0644 certs/ca.crt /home/master/COD-CA.crt
+sha256sum /home/master/COD-CA.crt
+```
+
+Корневой сертификат действителен с 12.12.2026 по 12.12.2031; RSA 4096, CA:TRUE. Закрытый ключ CA не передавать на другие узлы и не публиковать в репозитории. Ключ в данном конкурсном варианте не зашифрован, доступ ограничен root.
+
+### 19.16. Системное доверие COD-ADMIN
+
+В терминале графического пользователя user:
+
+```bash
+mkdir -p ~/certificates
+scp master@cod-srv.cod.ssa.prof:/home/master/COD-CA.crt ~/certificates/
+sha256sum ~/certificates/COD-CA.crt
+openssl x509 -in ~/certificates/COD-CA.crt -noout -fingerprint -sha256
+```
+
+Сверить отпечаток и SHA-256 с COD-SRV по доверенному каналу. Значения на конкурсе будут другими.
+
+От root:
+
+```bash
+install -m 0644 /home/user/certificates/COD-CA.crt /etc/pki/ca-trust/source/anchors/COD-CA.crt
+update-ca-trust extract
+openssl verify /home/user/certificates/COD-CA.crt
+trust list --filter=ca-anchors | grep -A 4 -B 2 'label: COD'
+```
+
+Подтверждены OK и trust: anchor.
+
+### 19.17. Настройка браузера COD-ADMIN
+
+Firefox: открыть about:preferences#privacy → Certificates → View Certificates → Authorities. При необходимости импортировать /home/user/certificates/COD-CA.crt с доверием для идентификации сайтов. На стенде Firefox сообщил, что CA уже установлен; повторный импорт не нужен.
+
+**Обязательно удалить старые исключения безопасности NODE перед проверкой доверенного HTTPS.** В Firefox открыть View Certificates → Servers. Выделить запись 192.168.10.4:8006, нажать Delete и подтвердить. Аналогично удалить node.cod.ssa.prof:8006. Не удалять корневой CA COD на вкладке Authorities и исключения других сервисов. Проверить отсутствие обеих записей, нажать OK, полностью закрыть и заново открыть браузер. На стенде список Servers после удаления пуст. Нельзя добавлять новые исключения при итоговой проверке: иначе доверие к CA не доказано.
+
+Альтернатива — Яндекс Браузер: открыть browser://settings/certificates либо Настройки → Системные → Управление сертификатами (названия могут зависеть от версии). В разделе доверенных центров сертификации проверить COD; при отсутствии импортировать тот же публичный сертификат, разрешить доверие для сайтов, если доступно. Удалить ранее сохранённые исключения NODE, если они присутствуют, через интерфейс управления сертификатами соответствующей версии. Перезапустить браузер. Этот альтернативный вариант на стенде не проверялся; Firefox проверен.
+
+### 19.18. Создание CSR на NODE
+
+От root:
+
+```bash
+mkdir -p /root/tls
+chmod 700 /root/tls
+cd /root/tls
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out node.key
+chmod 600 node.key
+openssl req -new -sha256 -key node.key -subj '/C=RU/O=PROF/OU=SSA/CN=node.cod.ssa.prof' -addext 'subjectAltName=DNS:node.cod.ssa.prof,IP:192.168.10.4' -out node.csr
+openssl req -in node.csr -noout -verify -subject
+openssl req -in node.csr -noout -text | grep -A 2 'Subject Alternative Name'
+install -o master -g master -m 0644 node.csr /home/master/node.csr
+scp /home/master/node.csr master@cod-srv.cod.ssa.prof:/home/master/node.csr
+```
+
+Закрытый ключ NODE остаётся на NODE. Передаётся только CSR.
+
+### 19.20. Подписание на COD-SRV
+
+```bash
+install -m 0644 /home/master/node.csr /etc/openssl/CA/csr/node.csr
+openssl req -in /etc/openssl/CA/csr/node.csr -noout -verify -subject
+openssl req -in /etc/openssl/CA/csr/node.csr -noout -text | grep -A 2 'Subject Alternative Name'
+cat > /etc/openssl/CA/node-ext.cnf <<'EOF'
+[ server_cert ]
+basicConstraints = critical, CA:false
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
+[ alt_names ]
+DNS.1 = node.cod.ssa.prof
+IP.1 = 192.168.10.4
+EOF
+openssl ca -config /etc/openssl/CA/openssl.cnf -extfile /etc/openssl/CA/node-ext.cnf -extensions server_cert -in /etc/openssl/CA/csr/node.csr -out /etc/openssl/CA/certs/node.crt -days 365 -md sha256 -notext -batch
+openssl x509 -in /etc/openssl/CA/certs/node.crt -noout -subject -issuer -dates -serial
+openssl x509 -in /etc/openssl/CA/certs/node.crt -noout -ext subjectAltName,extendedKeyUsage
+openssl verify -CAfile /etc/openssl/CA/certs/ca.crt -purpose sslserver /etc/openssl/CA/certs/node.crt
+cat /etc/openssl/CA/index.txt
+cat /etc/openssl/CA/serial
+ls -l /etc/openssl/CA/newcerts/
+install -o master -g master -m 0644 /etc/openssl/CA/certs/node.crt /home/master/node.crt
+sha256sum /home/master/node.crt
+```
+
+Сертификат подписан на 365 дней, серийный номер 1000, следующий 1001, оба SAN присутствуют. Повторно выпускать без необходимости не нужно.
+
+### 19.21. Установка на NODE
+
+```bash
+scp master@cod-srv.cod.ssa.prof:/home/master/node.crt /root/tls/
+scp master@cod-srv.cod.ssa.prof:/home/master/COD-CA.crt /root/tls/
+sha256sum /root/tls/node.crt /root/tls/COD-CA.crt
+openssl verify -CAfile /root/tls/COD-CA.crt /root/tls/node.crt
+openssl x509 -in /root/tls/node.crt -noout -modulus | sha256sum
+openssl rsa -in /root/tls/node.key -noout -modulus | sha256sum
+openssl verify -CAfile /root/tls/COD-CA.crt -verify_hostname node.cod.ssa.prof /root/tls/node.crt
+openssl verify -CAfile /root/tls/COD-CA.crt -verify_ip 192.168.10.4 /root/tls/node.crt
+```
+
+Только при совпадении контрольных сумм и успешных проверках:
+
+```bash
+pvenode cert set /root/tls/node.crt /root/tls/node.key --force
+systemctl restart pveproxy
+pvenode cert info
+ls -l /etc/pve/local/pveproxy-ssl.*
+systemctl is-active pveproxy
+ss -lntp | grep ':8006'
+openssl x509 -in /etc/pve/local/pveproxy-ssl.pem -noout -subject -issuer -dates -ext subjectAltName
+```
+
+Штатный внутренний CA PVE и pve-ssl.pem не заменять. Пользовательский сертификат pveproxy-ssl.pem установлен, служба active.
+
+### 19.22. Итоговая проверка COD-ADMIN
+
+После удаления исключений Firefox открыть https://node.cod.ssa.prof:8006 и https://192.168.10.4:8006. Оба адреса проверены: интерфейс доступен, значок замка отображается, исключений нет. В терминале проверять без -k/--insecure.
+
+На стенде curl -I по обоим адресам вернул HTTP 501 method HEAD not available, что подтверждает установление TLS, но не успешный HTTP GET. Для чистовой проверки использовать GET:
+
+```bash
+curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' https://node.cod.ssa.prof:8006/
+curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' https://192.168.10.4:8006/
+```
+
+Ожидается HTTP 200 и TLS verify 0. Этот вариант GET ещё не проверен отдельно; снимки браузера подтверждают загрузку интерфейса. Дополнительные снимки сведений о сертификате непосредственно из браузера пока отсутствуют. Скриншоты этапа добавляются после загрузки в images/module-B/12/ и images/module-B/10/.
