@@ -6253,6 +6253,11 @@ ping -c 5 -W 2 212.78.93.2
 
 ### 19.1. Создание CA на COD-SRV
 
+![cod-srv-ca-environment](images/module-B/12/cod-srv-ca-environment.png)
+
+![cod-srv-ca-paths-before](images/module-B/12/cod-srv-ca-paths-before.png)
+
+
 Работать от root. Проверить hostname -f, openssl version и timedatectl. Время должно быть синхронизировано. Создать каталог CA только при первоначальной настройке; существующий ключ и базу выданных сертификатов не перезаписывать.
 
 ```bash
@@ -6329,9 +6334,35 @@ install -o master -g master -m 0644 certs/ca.crt /home/master/COD-CA.crt
 sha256sum /home/master/COD-CA.crt
 ```
 
+![cod-srv-ca-directories](images/module-B/12/cod-srv-ca-directories.png)
+
+![cod-srv-ca-config-create-01](images/module-B/12/cod-srv-ca-config-create-01.png)
+
+![cod-srv-ca-config-create-02](images/module-B/12/cod-srv-ca-config-create-02.png)
+
+![cod-srv-ca-config-check-01](images/module-B/12/cod-srv-ca-config-check-01.png)
+
+![cod-srv-ca-config-check-02](images/module-B/12/cod-srv-ca-config-check-02.png)
+
+![cod-srv-ca-key-create](images/module-B/12/cod-srv-ca-key-create.png)
+
+![cod-srv-ca-key-check](images/module-B/12/cod-srv-ca-key-check.png)
+
+![cod-srv-ca-certificate-create](images/module-B/12/cod-srv-ca-certificate-create.png)
+
+![cod-srv-ca-certificate-details](images/module-B/12/cod-srv-ca-certificate-details.png)
+
+![cod-srv-ca-certificate-verify](images/module-B/12/cod-srv-ca-certificate-verify.png)
+
+![cod-srv-ca-export](images/module-B/12/cod-srv-ca-export.png)
+
+
 Корневой сертификат действителен с 12.12.2026 по 12.12.2031; RSA 4096, CA:TRUE. Закрытый ключ CA не передавать на другие узлы и не публиковать в репозитории. Ключ в данном конкурсном варианте не зашифрован, доступ ограничен root.
 
 ### 19.16. Системное доверие COD-ADMIN
+
+![cod-admin-ca-trust-before](images/module-B/12/cod-admin-ca-trust-before.png)
+
 
 В терминале графического пользователя user:
 
@@ -6341,6 +6372,9 @@ scp master@cod-srv.cod.ssa.prof:/home/master/COD-CA.crt ~/certificates/
 sha256sum ~/certificates/COD-CA.crt
 openssl x509 -in ~/certificates/COD-CA.crt -noout -fingerprint -sha256
 ```
+
+![cod-admin-ca-received](images/module-B/12/cod-admin-ca-received.png)
+
 
 Сверить отпечаток и SHA-256 с COD-SRV по доверенному каналу. Значения на конкурсе будут другими.
 
@@ -6353,17 +6387,41 @@ openssl verify /home/user/certificates/COD-CA.crt
 trust list --filter=ca-anchors | grep -A 4 -B 2 'label: COD'
 ```
 
+![cod-admin-ca-trust-install](images/module-B/12/cod-admin-ca-trust-install.png)
+
+![cod-admin-ca-trust-check](images/module-B/12/cod-admin-ca-trust-check.png)
+
+
 Подтверждены OK и trust: anchor.
 
 ### 19.17. Настройка браузера COD-ADMIN
 
 Firefox: открыть about:preferences#privacy → Certificates → View Certificates → Authorities. При необходимости импортировать /home/user/certificates/COD-CA.crt с доверием для идентификации сайтов. На стенде Firefox сообщил, что CA уже установлен; повторный импорт не нужен.
 
-**Обязательно удалить старые исключения безопасности NODE перед проверкой доверенного HTTPS.** В Firefox открыть View Certificates → Servers. Выделить запись 192.168.10.4:8006, нажать Delete и подтвердить. Аналогично удалить node.cod.ssa.prof:8006. Не удалять корневой CA COD на вкладке Authorities и исключения других сервисов. Проверить отсутствие обеих записей, нажать OK, полностью закрыть и заново открыть браузер. На стенде список Servers после удаления пуст. Нельзя добавлять новые исключения при итоговой проверке: иначе доверие к CA не доказано.
+![cod-admin-firefox-authorities](images/module-B/12/cod-admin-firefox-authorities.png)
+
+![cod-admin-firefox-ca-select](images/module-B/12/cod-admin-firefox-ca-select.png)
+
+![cod-admin-firefox-ca-already-installed](images/module-B/12/cod-admin-firefox-ca-already-installed.png)
+
+
+**Обязательно удалить старые исключения безопасности NODE перед проверкой доверенного HTTPS.** В Firefox открыть View Certificates → Servers. Выделить запись 192.168.10.4:8006, нажать Delete и подтвердить. Аналогично удалить node.cod.ssa.prof:8006. Не удалять корневой CA COD на вкладке Authorities и исключения других сервисов. Проверить отсутствие обеих записей, нажать OK, полностью закрыть и заново открыть браузер. На стенде список Servers после удаления пуст.
+
+![cod-admin-firefox-node-exceptions-before](images/module-B/10/cod-admin-firefox-node-exceptions-before.png)
+
+![cod-admin-firefox-node-exceptions-after](images/module-B/10/cod-admin-firefox-node-exceptions-after.png)
+ Нельзя добавлять новые исключения при итоговой проверке: иначе доверие к CA не доказано.
 
 Альтернатива — Яндекс Браузер: открыть browser://settings/certificates либо Настройки → Системные → Управление сертификатами (названия могут зависеть от версии). В разделе доверенных центров сертификации проверить COD; при отсутствии импортировать тот же публичный сертификат, разрешить доверие для сайтов, если доступно. Удалить ранее сохранённые исключения NODE, если они присутствуют, через интерфейс управления сертификатами соответствующей версии. Перезапустить браузер. Этот альтернативный вариант на стенде не проверялся; Firefox проверен.
 
 ### 19.18. Создание CSR на NODE
+
+![node-certificates-before](images/module-B/10/node-certificates-before.png)
+
+![node-pve-ca-info](images/module-B/10/node-pve-ca-info.png)
+
+![node-pve-cert-files-before](images/module-B/10/node-pve-cert-files-before.png)
+
 
 От root:
 
@@ -6380,6 +6438,15 @@ openssl req -in node.csr -noout -text | grep -A 2 'Subject Alternative Name'
 install -o master -g master -m 0644 node.csr /home/master/node.csr
 scp /home/master/node.csr master@cod-srv.cod.ssa.prof:/home/master/node.csr
 ```
+
+![node-tls-key-create](images/module-B/10/node-tls-key-create.png)
+
+![node-tls-csr-create](images/module-B/10/node-tls-csr-create.png)
+
+![node-tls-csr-check](images/module-B/10/node-tls-csr-check.png)
+
+![node-tls-csr-transfer](images/module-B/10/node-tls-csr-transfer.png)
+
 
 Закрытый ключ NODE остаётся на NODE. Передаётся только CSR.
 
@@ -6412,6 +6479,19 @@ install -o master -g master -m 0644 /etc/openssl/CA/certs/node.crt /home/master/
 sha256sum /home/master/node.crt
 ```
 
+![cod-srv-node-csr-check](images/module-B/10/cod-srv-node-csr-check.png)
+
+![cod-srv-node-certificate-sign](images/module-B/10/cod-srv-node-certificate-sign.png)
+
+![cod-srv-node-certificate-extensions](images/module-B/10/cod-srv-node-certificate-extensions.png)
+
+![cod-srv-node-certificate-verify](images/module-B/10/cod-srv-node-certificate-verify.png)
+
+![cod-srv-ca-database-check](images/module-B/10/cod-srv-ca-database-check.png)
+
+![cod-srv-node-certificate-export](images/module-B/10/cod-srv-node-certificate-export.png)
+
+
 Сертификат подписан на 365 дней, серийный номер 1000, следующий 1001, оба SAN присутствуют. Повторно выпускать без необходимости не нужно.
 
 ### 19.21. Установка на NODE
@@ -6427,6 +6507,11 @@ openssl verify -CAfile /root/tls/COD-CA.crt -verify_hostname node.cod.ssa.prof /
 openssl verify -CAfile /root/tls/COD-CA.crt -verify_ip 192.168.10.4 /root/tls/node.crt
 ```
 
+![node-tls-certificates-received](images/module-B/10/node-tls-certificates-received.png)
+
+![node-tls-key-certificate-check](images/module-B/10/node-tls-key-certificate-check.png)
+
+
 Только при совпадении контрольных сумм и успешных проверках:
 
 ```bash
@@ -6439,17 +6524,36 @@ ss -lntp | grep ':8006'
 openssl x509 -in /etc/pve/local/pveproxy-ssl.pem -noout -subject -issuer -dates -ext subjectAltName
 ```
 
+![node-pve-certificate-install](images/module-B/10/node-pve-certificate-install.png)
+
+![node-pve-custom-certificate-info](images/module-B/10/node-pve-custom-certificate-info.png)
+
+![node-pve-https-service-check](images/module-B/10/node-pve-https-service-check.png)
+
+
 Штатный внутренний CA PVE и pve-ssl.pem не заменять. Пользовательский сертификат pveproxy-ssl.pem установлен, служба active.
 
 ### 19.22. Итоговая проверка COD-ADMIN
 
-После удаления исключений Firefox открыть https://node.cod.ssa.prof:8006 и https://192.168.10.4:8006. Оба адреса проверены: интерфейс доступен, значок замка отображается, исключений нет. В терминале проверять без -k/--insecure.
+После удаления исключений Firefox открыть https://node.cod.ssa.prof:8006 и https://192.168.10.4:8006. Оба адреса проверены: интерфейс доступен, значок замка отображается, исключений нет.
+
+![cod-admin-node-https-fqdn](images/module-B/10/cod-admin-node-https-fqdn.png)
+
+![cod-admin-node-https-ip](images/module-B/10/cod-admin-node-https-ip.png)
+ В терминале проверять без -k/--insecure.
 
 На стенде curl -I по обоим адресам вернул HTTP 501 method HEAD not available, что подтверждает установление TLS, но не успешный HTTP GET. Для чистовой проверки использовать GET:
+
+![cod-admin-node-https-head-check](images/module-B/10/cod-admin-node-https-head-check.png)
+
 
 ```bash
 curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' https://node.cod.ssa.prof:8006/
 curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' https://192.168.10.4:8006/
 ```
 
-Фактически получено `HTTP 200; TLS verify 0` по обоим адресам на COD-ADMIN, без отключения проверки TLS. Доверенный HTTPS NODE подтверждён после удаления исключений Firefox. Скриншот для загрузки: `images/module-B/10/cod-admin-node-https-get-final-check.png`. Дополнительные снимки сведений о сертификате непосредственно из браузера пока отсутствуют. Скриншоты этапа добавляются после загрузки в images/module-B/12/ и images/module-B/10/.
+Фактически получено `HTTP 200; TLS verify 0` по обоим адресам на COD-ADMIN, без отключения проверки TLS. Доверенный HTTPS NODE подтверждён после удаления исключений Firefox. 
+
+![cod-admin-node-https-get-final-check](images/module-B/10/cod-admin-node-https-get-final-check.png)
+
+ Дополнительные снимки сведений о сертификате непосредственно из браузера пока отсутствуют. Скриншоты этапа размещены в images/module-B/12/ и images/module-B/10/.
