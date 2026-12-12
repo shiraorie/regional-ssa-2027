@@ -6260,6 +6260,8 @@ ping -c 5 -W 2 212.78.93.2
 
 Работать от root. Проверить hostname -f, openssl version и timedatectl. Время должно быть синхронизировано. Создать каталог CA только при первоначальной настройке; существующий ключ и базу выданных сертификатов не перезаписывать.
 
+**19.2. Создание каталогов и базы CA.**
+
 ```bash
 mkdir -p /etc/openssl/CA/{certs,crl,newcerts,private,csr}
 chmod 755 /etc/openssl/CA
@@ -6268,6 +6270,13 @@ cd /etc/openssl/CA
 touch index.txt
 [ -f serial ] || echo 1000 > serial
 [ -f crlnumber ] || echo 1000 > crlnumber
+```
+
+![cod-srv-ca-directories](images/module-B/12/cod-srv-ca-directories.png)
+
+**19.3. Конфигурация OpenSSL.** Создать файл с политикой выпуска сертификатов.
+
+```bash
 cat > openssl.cnf <<'EOF'
 [ ca ]
 default_ca = CA_default
@@ -6319,43 +6328,76 @@ authorityKeyIdentifier = keyid,issuer
 keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
 EOF
-umask 077
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out private/ca.key
-chmod 600 private/ca.key
-umask 022
-openssl pkey -in private/ca.key -check -noout
-CA_DAYS=$(( ($(date -u -d '+5 years' +%s) - $(date -u +%s)) / 86400 ))
-openssl req -new -x509 -config openssl.cnf -key private/ca.key -sha256 -days "$CA_DAYS" -extensions v3_ca -out certs/ca.crt
-chmod 644 certs/ca.crt
-openssl x509 -in certs/ca.crt -noout -subject -issuer -dates -fingerprint -sha256
-openssl x509 -in certs/ca.crt -noout -ext basicConstraints,keyUsage
-openssl verify -CAfile certs/ca.crt certs/ca.crt
-install -o master -g master -m 0644 certs/ca.crt /home/master/COD-CA.crt
-sha256sum /home/master/COD-CA.crt
 ```
-
-![cod-srv-ca-directories](images/module-B/12/cod-srv-ca-directories.png)
 
 ![cod-srv-ca-config-create-01](images/module-B/12/cod-srv-ca-config-create-01.png)
 
 ![cod-srv-ca-config-create-02](images/module-B/12/cod-srv-ca-config-create-02.png)
 
+**19.4. Проверка конфигурации.** Просмотреть файл перед генерацией ключа.
+
+```bash
+cat /etc/openssl/CA/openssl.cnf
+```
+
 ![cod-srv-ca-config-check-01](images/module-B/12/cod-srv-ca-config-check-01.png)
 
 ![cod-srv-ca-config-check-02](images/module-B/12/cod-srv-ca-config-check-02.png)
 
+**19.5. Генерация закрытого ключа RSA 4096.**
+
+```bash
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out private/ca.key
+chmod 600 private/ca.key
+umask 022
+```
+
 ![cod-srv-ca-key-create](images/module-B/12/cod-srv-ca-key-create.png)
+
+**19.6. Проверка закрытого ключа.**
+
+```bash
+openssl pkey -in private/ca.key -check -noout
+```
 
 ![cod-srv-ca-key-check](images/module-B/12/cod-srv-ca-key-check.png)
 
+**19.7. Выпуск корневого сертификата на пять лет.**
+
+```bash
+CA_DAYS=$(( ($(date -u -d '+5 years' +%s) - $(date -u +%s)) / 86400 ))
+openssl req -new -x509 -config openssl.cnf -key private/ca.key -sha256 -days "$CA_DAYS" -extensions v3_ca -out certs/ca.crt
+chmod 644 certs/ca.crt
+```
+
 ![cod-srv-ca-certificate-create](images/module-B/12/cod-srv-ca-certificate-create.png)
+
+**19.8. Проверка реквизитов и расширений сертификата.**
+
+```bash
+openssl x509 -in certs/ca.crt -noout -subject -issuer -dates -fingerprint -sha256
+openssl x509 -in certs/ca.crt -noout -ext basicConstraints,keyUsage
+```
 
 ![cod-srv-ca-certificate-details](images/module-B/12/cod-srv-ca-certificate-details.png)
 
+**19.9. Проверка подписи корневого сертификата.**
+
+```bash
+openssl verify -CAfile certs/ca.crt certs/ca.crt
+```
+
 ![cod-srv-ca-certificate-verify](images/module-B/12/cod-srv-ca-certificate-verify.png)
 
-![cod-srv-ca-export](images/module-B/12/cod-srv-ca-export.png)
+**19.10. Экспорт публичного сертификата для передачи клиенту.**
 
+```bash
+install -o master -g master -m 0644 certs/ca.crt /home/master/COD-CA.crt
+sha256sum /home/master/COD-CA.crt
+```
+
+![cod-srv-ca-export](images/module-B/12/cod-srv-ca-export.png)
 
 Корневой сертификат действителен с 12.12.2026 по 12.12.2031; RSA 4096, CA:TRUE. Закрытый ключ CA не передавать на другие узлы и не публиковать в репозитории. Ключ в данном конкурсном варианте не зашифрован, доступ ограничен root.
 
@@ -6412,7 +6454,24 @@ Firefox: открыть about:preferences#privacy → Certificates → View Cert
 ![cod-admin-firefox-node-exceptions-after](images/module-B/10/cod-admin-firefox-node-exceptions-after.png)
  Нельзя добавлять новые исключения при итоговой проверке: иначе доверие к CA не доказано.
 
-Альтернатива — Яндекс Браузер: открыть browser://settings/certificates либо Настройки → Системные → Управление сертификатами (названия могут зависеть от версии). В разделе доверенных центров сертификации проверить COD; при отсутствии импортировать тот же публичный сертификат, разрешить доверие для сайтов, если доступно. Удалить ранее сохранённые исключения NODE, если они присутствуют, через интерфейс управления сертификатами соответствующей версии. Перезапустить браузер. Этот альтернативный вариант на стенде не проверялся; Firefox проверен.
+#### 19.17.1. Яндекс Браузер (ALT Linux)
+
+Текстовая инструкция, без скриншотов: на тренировочном стенде этот вариант не проверялся.
+
+1. Войти на COD-ADMIN под графическим пользователем user. Проверить наличие файла /home/user/certificates/COD-CA.crt и сверить отпечаток с COD-SRV.
+2. Открыть browser://settings/certificates. Нажать «Импорт» (Import), выбрать публичный COD-CA.crt и подтвердить доверие для сайтов, если интерфейс запрашивает его. Если COD уже присутствует, повторно не импортировать.
+3. Если импорт через GUI недоступен, использовать certutil из пакета NSS (наличие проверить командой command -v certutil). Запустить команды от графического пользователя, без sudo, после закрытия браузера. Если база NSS отсутствует, сначала запустить браузер либо создать базу отдельно; существующую базу не перезаписывать.
+
+```bash
+certutil -d sql:$HOME/.pki/nssdb -L
+certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "COD" -i "$HOME/certificates/COD-CA.crt"
+certutil -d sql:$HOME/.pki/nssdb -L -n COD
+```
+
+4. Перезапустить браузер. Для исключения влияния ранее принятых предупреждений использовать новый временный профиль либо удалить сохранённые исключения NODE, если интерфейс это позволяет. Не отключать проверку TLS и не обходить предупреждения.
+5. После установки сертификата NODE (19.21) открыть https://node.cod.ssa.prof:8006 и https://192.168.10.4:8006. В сведениях о защищённом соединении проверить издателя COD, срок действия и SAN. Оба адреса должны открываться без предупреждений.
+
+Документация: [Яндекс Браузер для организаций — установка сертификатов на Linux](https://browser.yandex.ru/support/browser-corporate/ru/support/troubleshooting). Флаг C ограничивает доверие назначением SSL-сервера; команда адаптирована для данного CA.
 
 ### 19.18. Создание CSR на NODE
 
