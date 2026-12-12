@@ -6452,4 +6452,4 @@ curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w 'HTTP %{http_code}; 
 curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' https://192.168.10.4:8006/
 ```
 
-Ожидается HTTP 200 и TLS verify 0. Этот вариант GET ещё не проверен отдельно; снимки браузера подтверждают загрузку интерфейса. Дополнительные снимки сведений о сертификате непосредственно из браузера пока отсутствуют. Скриншоты этапа добавляются после загрузки в images/module-B/12/ и images/module-B/10/.
+Фактически получено `HTTP 200; TLS verify 0` по обоим адресам на COD-ADMIN, без отключения проверки TLS. Доверенный HTTPS NODE подтверждён после удаления исключений Firefox. Скриншот для загрузки: `images/module-B/10/cod-admin-node-https-get-final-check.png`. Дополнительные снимки сведений о сертификате непосредственно из браузера пока отсутствуют. Скриншоты этапа добавляются после загрузки в images/module-B/12/ и images/module-B/10/.
