@@ -6616,3 +6616,607 @@ curl -sS --connect-timeout 10 --max-time 30 -o /dev/null -w 'HTTP %{http_code}; 
 ![cod-admin-node-https-get-final-check](images/module-B/10/cod-admin-node-https-get-final-check.png)
 
  Дополнительные снимки сведений о сертификате непосредственно из браузера пока отсутствуют. Скриншоты этапа размещены в images/module-B/12/ и images/module-B/10/.
+
+
+## Этап 20. PostgreSQL 18 и pgAdmin4
+
+### 20.1–20.4. Диагностика COD-SRV и репозиториев
+
+Задание 13: PostgreSQL 18 и pgAdmin4 в серверном режиме на COD-SRV, HTTPS на порту 5050, перенаправление HTTP на HTTPS на том же порту, учётная запись pgadmin@cod.ssa.prof, подключение к СУБД под superadmin. Пароли — строго из конкурсного задания. Работать через SSH от master, затем sudo -i. На стенде ALT Server 11.0 p11, 192.168.10.3/24, 2 vCPU, 1,9 GiB RAM, 17 GiB свободно.
+
+```bash
+hostname -f
+cat /etc/os-release
+ip -br a
+free -h
+df -h /
+nproc
+rpm -qa | grep -Ei 'postgresql|pgadmin|nginx|apache|haproxy|docker'
+ss -lntup
+systemctl list-unit-files | grep -Ei 'postgresql|pgadmin|nginx|httpd|haproxy|docker'
+apt-repo list
+apt-get update
+apt-cache search postgresql18
+apt-cache search pgadmin
+apt-cache policy postgresql18-server
+```
+
+![cod-srv-postgresql-environment](images/module-B/13/cod-srv-postgresql-environment.png)
+
+![cod-srv-postgresql-packages-before](images/module-B/13/cod-srv-postgresql-packages-before.png)
+
+![cod-srv-postgresql-repository-check-01](images/module-B/13/cod-srv-postgresql-repository-check-01.png)
+
+![cod-srv-postgresql-repository-check-02](images/module-B/13/cod-srv-postgresql-repository-check-02.png)
+
+### 20.5. Установка PostgreSQL 18
+
+```bash
+apt-get install -y postgresql18-server postgresql18-contrib
+rpm -q postgresql18 postgresql18-server postgresql18-contrib
+psql --version
+```
+
+На стенде установлена версия 18.7. Не использовать редакцию 1C.
+
+![cod-srv-postgresql-install](images/module-B/13/cod-srv-postgresql-install.png)
+
+### 20.6. Проверка каталога данных и службы
+
+```bash
+ls -la /var/lib/pgsql/
+ls -la /var/lib/pgsql/data/
+systemctl cat postgresql
+```
+
+![cod-srv-postgresql-data-before](images/module-B/13/cod-srv-postgresql-data-before.png)
+
+![cod-srv-postgresql-unit-check](images/module-B/13/cod-srv-postgresql-unit-check.png)
+
+### 20.6.1. Инициализация
+
+Только если каталог данных пуст и PG_VERSION отсутствует. Ввести пароль postgres из задания дважды.
+
+```bash
+/etc/init.d/postgresql initdb
+ls -la /var/lib/pgsql/data/
+cat /var/lib/pgsql/data/PG_VERSION
+```
+
+Ожидается 18, повторная инициализация запрещена.
+
+![cod-srv-postgresql-initdb](images/module-B/13/cod-srv-postgresql-initdb.png)
+
+![cod-srv-postgresql-data-check](images/module-B/13/cod-srv-postgresql-data-check.png)
+
+### 20.7. Запуск
+
+```bash
+systemctl enable --now postgresql
+systemctl status postgresql --no-pager -l
+systemctl is-active postgresql
+systemctl is-enabled postgresql
+ss -lntp | grep ':5432'
+pg_isready
+```
+
+![cod-srv-postgresql-service-check](images/module-B/13/cod-srv-postgresql-service-check.png)
+
+### 20.8. Проверка конфигурации
+
+На ALT у postgres оболочка /dev/null, поэтому su - postgres -c может вернуть exec failed. Используем runuser без изменения системной учётной записи.
+
+```bash
+getent passwd postgres
+runuser -u postgres -- psql -P pager=off \
+-c 'SELECT version();' \
+-c 'SHOW data_directory;' \
+-c 'SHOW config_file;' \
+-c 'SHOW hba_file;' \
+-c 'SHOW listen_addresses;' \
+-c 'SHOW password_encryption;'
+grep -Ev '^#|^[[:space:]]*$' /var/lib/pgsql/data/pg_hba.conf
+```
+
+Подтверждены localhost и SCRAM-SHA-256. Конфигурацию PostgreSQL не меняем.
+
+![cod-srv-postgresql-su-error](images/module-B/13/cod-srv-postgresql-su-error.png)
+
+![cod-srv-postgresql-runuser](images/module-B/13/cod-srv-postgresql-runuser.png)
+
+![cod-srv-postgresql-config-before](images/module-B/13/cod-srv-postgresql-config-before.png)
+
+![cod-srv-postgresql-hba-before](images/module-B/13/cod-srv-postgresql-hba-before.png)
+
+### 20.9. Проверка postgres
+
+```bash
+psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -W
+```
+
+Ввести пароль из задания. В psql:
+
+```sql
+SELECT current_user, current_database(), version();
+```
+
+![cod-srv-postgresql-postgres-login](images/module-B/13/cod-srv-postgresql-postgres-login.png)
+
+### 20.10–20.11. Создание superadmin и проверка полномочий
+
+```sql
+CREATE ROLE superadmin WITH LOGIN SUPERUSER;
+\password superadmin
+```
+
+Ввести пароль superadmin из задания дважды. Проверить:
+
+```sql
+\du
+SELECT rolname, rolsuper, rolcanlogin FROM pg_roles
+WHERE rolname IN ('postgres','superadmin');
+SELECT rolname, rolpassword LIKE 'SCRAM-SHA-256$%' AS scram
+FROM pg_authid WHERE rolname IN ('postgres','superadmin');
+\q
+```
+
+![cod-srv-postgresql-superadmin-create](images/module-B/13/cod-srv-postgresql-superadmin-create.png)
+
+![cod-srv-postgresql-superadmin-privileges](images/module-B/13/cod-srv-postgresql-superadmin-privileges.png)
+
+### 20.12. Авторизация superadmin
+
+```bash
+psql -h 127.0.0.1 -p 5432 -U superadmin -d postgres -W
+```
+
+```sql
+SELECT current_user, current_database();
+\l
+SHOW is_superuser;
+```
+
+Ожидается on.
+
+![cod-srv-postgresql-superadmin-login](images/module-B/13/cod-srv-postgresql-superadmin-login.png)
+
+### 20.13. Функциональный тест
+
+Убедиться, что тестовой БД competition_test ещё нет. Создать её от superadmin:
+
+```sql
+CREATE DATABASE competition_test;
+\c competition_test
+CREATE TABLE test_access (id integer PRIMARY KEY, status varchar(50));
+INSERT INTO test_access VALUES (1, 'PostgreSQL 18 OK');
+SELECT * FROM test_access;
+```
+
+![cod-srv-postgresql-functional-test](images/module-B/13/cod-srv-postgresql-functional-test.png)
+
+### 20.13.1. Удаление тестовой БД
+
+```sql
+\c postgres
+DROP DATABASE competition_test;
+\l
+\q
+```
+
+Удалять только созданную тестовую базу.
+
+![cod-srv-postgresql-functional-cleanup](images/module-B/13/cod-srv-postgresql-functional-cleanup.png)
+
+### 20.14–20.16. Установка pgAdmin4 и NGINX
+
+```bash
+apt-get install -y pgadmin4 nginx
+rpm -q pgadmin4 nginx
+nginx -v
+rpm -ql pgadmin4 | grep -Ei 'systemd|service|config.*\.py|setup\.py|wsgi|sysconfig|/bin/|README'
+systemctl list-unit-files | grep -Ei 'pgadmin|nginx'
+systemctl cat pgadmin4
+ls -lah /usr/lib/pgadmin4/
+getent passwd _pgadmin
+ls -ld /var/lib/pgadmin* /var/log/pgadmin*
+```
+
+На стенде pgAdmin4 9.16-alt2, NGINX 1.30.8. Штатный unit работает от _pgadmin; config_local.py указывает на /etc/pgadmin4/settings.py.
+
+![cod-srv-pgadmin-install](images/module-B/13/cod-srv-pgadmin-install.png)
+
+![cod-srv-pgadmin-package-check](images/module-B/13/cod-srv-pgadmin-package-check.png)
+
+![cod-srv-pgadmin-unit-check](images/module-B/13/cod-srv-pgadmin-unit-check.png)
+
+![cod-srv-pgadmin-config-before](images/module-B/13/cod-srv-pgadmin-config-before.png)
+
+### 20.17–20.18. Исходная конфигурация
+
+```bash
+ls -lah /etc/nginx/
+cat /etc/nginx/nginx.conf
+systemctl is-active nginx
+systemctl is-enabled nginx
+ss -lntp
+cat /etc/pgadmin4/settings.py
+sed -E 's/^(PGADMIN_SETUP_PASSWORD|PGADMIN_INT_KEY)=.*/\1=[HIDDEN]/' /etc/sysconfig/pgadmin4
+getent passwd _pgadmin
+ls -lah /etc/nginx/sites-{available,enabled}.d/
+grep -RnE 'pgadmin|5050|8765|proxy_pass' /etc/nginx/
+```
+
+Используем штатный виртуальный хост, внутренний порт 8765, внешний 5050.
+
+![cod-srv-nginx-directories](images/module-B/13/cod-srv-nginx-directories.png)
+
+![cod-srv-nginx-config-before](images/module-B/13/cod-srv-nginx-config-before.png)
+
+![cod-srv-nginx-service-before](images/module-B/13/cod-srv-nginx-service-before.png)
+
+![cod-srv-pgadmin-local-settings](images/module-B/13/cod-srv-pgadmin-local-settings.png)
+
+![cod-srv-pgadmin-nginx-default-site](images/module-B/13/cod-srv-pgadmin-nginx-default-site.png)
+
+### 20.18.4. Резервное копирование
+
+Использовать --parents: иначе файл /etc/sysconfig/pgadmin4 конфликтует с каталогом /etc/pgadmin4 при копировании в один каталог.
+
+```bash
+BACKUP=/root/pgadmin-backup-$(date +%F-%H%M%S)
+mkdir -m 700 "$BACKUP"
+cp -a --parents /etc/pgadmin4 /etc/sysconfig/pgadmin4 /etc/nginx "$BACKUP/"
+find "$BACKUP" -maxdepth 3 -type d
+ls -l "$BACKUP/etc/sysconfig/pgadmin4"
+```
+
+![cod-srv-pgadmin-config-backup-error](images/module-B/13/cod-srv-pgadmin-config-backup-error.png)
+
+![cod-srv-pgadmin-config-backup](images/module-B/13/cod-srv-pgadmin-config-backup.png)
+
+### 20.19–20.20. Настройка серверного режима
+
+До первого запуска задать PGADMIN_SETUP_EMAIL=pgadmin@cod.ssa.prof и PGADMIN_SETUP_PASSWORD согласно конкурсному заданию в /etc/sysconfig/pgadmin4. Сохранить PGADMIN_INT_PORT=8765, PGADMIN_SERVER_MODE=ON и прочие штатные параметры. Для пароля использовать редактор, не выводить секреты в терминал. Внутренний ключ генерировать один раз до первой инициализации.
+
+```bash
+sed -i 's/^PGADMIN_SETUP_EMAIL=.*/PGADMIN_SETUP_EMAIL=pgadmin@cod.ssa.prof/' /etc/sysconfig/pgadmin4
+nano /etc/sysconfig/pgadmin4
+sed -i "s/^PGADMIN_INT_KEY=.*/PGADMIN_INT_KEY=$(openssl rand -hex 32)/" /etc/sysconfig/pgadmin4
+chmod 600 /etc/sysconfig/pgadmin4
+sed -E 's/^(PGADMIN_SETUP_PASSWORD|PGADMIN_INT_KEY)=.*/\1=[HIDDEN]/' /etc/sysconfig/pgadmin4
+ls -l /etc/sysconfig/pgadmin4
+sed -i -e 's/^DEBUG = True/DEBUG = False/' \
+-e 's/^CONSOLE_LOG_LEVEL = DEBUG/CONSOLE_LOG_LEVEL = 20/' \
+-e 's/^FILE_LOG_LEVEL = DEBUG/FILE_LOG_LEVEL = 20/' /etc/pgadmin4/settings.py
+cat /etc/pgadmin4/settings.py
+```
+
+SERVER_MODE = True, DEBUG = False.
+
+![cod-srv-pgadmin-account-config](images/module-B/13/cod-srv-pgadmin-account-config.png)
+
+![cod-srv-pgadmin-server-mode-config](images/module-B/13/cod-srv-pgadmin-server-mode-config.png)
+
+### 20.21. Предварительная проверка
+
+```bash
+cat /etc/nginx/sites-available.d/pgadmin4.conf
+nginx -t
+ls -lah /var/lib/pgadmin4/
+```
+
+До первого запуска база настроек отсутствует. В штатном прокси нет зависимости от PGADMIN_INT_KEY.
+
+![cod-srv-pgadmin-nginx-site-check-01](images/module-B/13/cod-srv-pgadmin-nginx-site-check-01.png)
+
+![cod-srv-pgadmin-nginx-site-check-02](images/module-B/13/cod-srv-pgadmin-nginx-site-check-02.png)
+
+![cod-srv-pgadmin-nginx-preflight](images/module-B/13/cod-srv-pgadmin-nginx-preflight.png)
+
+### 20.22.1. Ключ COD-SRV
+
+Выпускаем сертификат через существующий CA COD. Не перезаписывать существующий ключ или сертификат при повторном выполнении. Сертификат будет использован также для Zabbix.
+
+```bash
+mkdir -p /etc/nginx/ssl
+chmod 700 /etc/nginx/ssl
+cd /etc/nginx/ssl
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out cod-srv.key
+chmod 600 cod-srv.key
+umask 022
+openssl pkey -in cod-srv.key -check -noout
+ls -l cod-srv.key
+```
+
+![cod-srv-tls-key-create](images/module-B/13/cod-srv-tls-key-create.png)
+
+### 20.22.2. CSR
+
+```bash
+openssl req -new -sha256 -key /etc/nginx/ssl/cod-srv.key \
+-subj '/C=RU/O=PROF/OU=SSA/CN=cod-srv.cod.ssa.prof' \
+-addext 'subjectAltName=DNS:cod-srv.cod.ssa.prof,IP:192.168.10.3' \
+-out /etc/openssl/CA/csr/cod-srv.csr
+openssl req -in /etc/openssl/CA/csr/cod-srv.csr -noout -verify -subject
+openssl req -in /etc/openssl/CA/csr/cod-srv.csr -noout -text | grep -A 2 'Subject Alternative Name'
+```
+
+![cod-srv-tls-csr-create](images/module-B/13/cod-srv-tls-csr-create.png)
+
+### 20.22.3. Расширения
+
+```bash
+cat > /etc/openssl/CA/cod-srv-ext.cnf <<'EOF'
+[ server_cert ]
+basicConstraints = critical, CA:false
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
+[ alt_names ]
+DNS.1 = cod-srv.cod.ssa.prof
+IP.1 = 192.168.10.3
+EOF
+cat /etc/openssl/CA/cod-srv-ext.cnf
+```
+
+![cod-srv-tls-certificate-extensions](images/module-B/13/cod-srv-tls-certificate-extensions.png)
+
+### 20.22.4. Подписание
+
+```bash
+openssl ca -config /etc/openssl/CA/openssl.cnf \
+-extfile /etc/openssl/CA/cod-srv-ext.cnf -extensions server_cert \
+-in /etc/openssl/CA/csr/cod-srv.csr -out /etc/openssl/CA/certs/cod-srv.crt \
+-days 365 -md sha256 -notext -batch
+cat /etc/openssl/CA/index.txt
+cat /etc/openssl/CA/serial
+```
+
+На стенде serial 1001, следующий 1002; фактическое значение может отличаться.
+
+![cod-srv-tls-certificate-sign](images/module-B/13/cod-srv-tls-certificate-sign.png)
+
+### 20.22.5. Проверка сертификата
+
+```bash
+openssl x509 -in /etc/openssl/CA/certs/cod-srv.crt -noout -subject -issuer -dates -serial
+openssl x509 -in /etc/openssl/CA/certs/cod-srv.crt -noout -ext subjectAltName,extendedKeyUsage
+openssl verify -CAfile /etc/openssl/CA/certs/ca.crt -purpose sslserver -verify_hostname cod-srv.cod.ssa.prof /etc/openssl/CA/certs/cod-srv.crt
+openssl verify -CAfile /etc/openssl/CA/certs/ca.crt -verify_ip 192.168.10.3 /etc/openssl/CA/certs/cod-srv.crt
+```
+
+![cod-srv-tls-certificate-verify](images/module-B/13/cod-srv-tls-certificate-verify.png)
+
+### 20.22.6. Установка сертификата
+
+```bash
+install -m 644 /etc/openssl/CA/certs/cod-srv.crt /etc/nginx/ssl/cod-srv.crt
+openssl x509 -in /etc/nginx/ssl/cod-srv.crt -noout -modulus | sha256sum
+openssl rsa -in /etc/nginx/ssl/cod-srv.key -noout -modulus | sha256sum
+ls -lah /etc/nginx/ssl/
+```
+
+Хеши модулей совпали, обе проверки verify вернули OK.
+
+![cod-srv-tls-certificate-install](images/module-B/13/cod-srv-tls-certificate-install.png)
+
+### 20.23. HTTPS и HTTP-перенаправление
+
+Используем штатный файл /etc/nginx/sites-available.d/pgadmin4.conf, уже подключённый через sites-enabled.d. Ниже чистовой вариант виртуального хоста, эквивалентный проверенной конфигурации после устранения дубликатов; отдельная проверка полного перезаписывания файла не проводилась. Резервную копию сохранить. Другие виртуальные хосты не менять.
+
+```bash
+CONF=/etc/nginx/sites-available.d/pgadmin4.conf
+cp -a "$CONF" "$CONF.bak-$(date +%F-%H%M%S)"
+cat > "$CONF" <<'EOF'
+server {
+    proxy_headers_hash_max_size 1024;
+    proxy_headers_hash_bucket_size 128;
+    ssl_session_cache shared:SSL:50m;
+    ssl_session_timeout 5m;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    listen 5050 ssl;
+    server_name cod-srv.cod.ssa.prof;
+    ssl_certificate /etc/nginx/ssl/cod-srv.crt;
+    ssl_certificate_key /etc/nginx/ssl/cod-srv.key;
+    error_page 497 =301 https://cod-srv.cod.ssa.prof:5050$request_uri;
+    root /usr/lib/pgadmin4/pgadmin;
+    index index.html index.htm;
+    access_log /var/log/pgadmin4/nginx_access.log;
+    error_log /var/log/pgadmin4/nginx_error.log;
+    error_page 422 /422.html;
+    location = /422.html { root /usr/lib/pgadmin4/pgadmin; }
+    error_page 400 /400.html;
+    location = /400.html { root /usr/lib/pgadmin4/pgadmin; }
+    error_page 500 502 503 504 /500.html;
+    location = /500.html { root /usr/lib/pgadmin4/pgadmin; }
+    location / {
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-NginX-Proxy true;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Host cod-srv.cod.ssa.prof:5050;
+        proxy_set_header X-Forwarded-Port 5050;
+        proxy_set_header X-Scheme https;
+        proxy_pass http://127.0.0.1:8765$request_uri;
+    }
+    location ~ ^/(static) { root /usr/lib/pgadmin4/pgadmin; }
+}
+EOF
+sed -i -E 's/^[[:space:]]*worker_processes .*/worker_processes auto;/' /etc/nginx/nginx.conf
+nginx -t
+```
+
+Первоначально на стенде директивы были добавлены дважды. Снимки показывают первоначальный вариант и его исправление. В чистовом файле выше дубликатов нет.
+
+![cod-srv-pgadmin-nginx-https-config-create](images/module-B/13/cod-srv-pgadmin-nginx-https-config-create.png)
+
+![cod-srv-pgadmin-nginx-https-config-01](images/module-B/13/cod-srv-pgadmin-nginx-https-config-01.png)
+
+![cod-srv-pgadmin-nginx-https-config-02](images/module-B/13/cod-srv-pgadmin-nginx-https-config-02.png)
+
+![cod-srv-pgadmin-nginx-duplicates-fix-01](images/module-B/13/cod-srv-pgadmin-nginx-duplicates-fix-01.png)
+
+![cod-srv-pgadmin-nginx-duplicates-fix-02](images/module-B/13/cod-srv-pgadmin-nginx-duplicates-fix-02.png)
+
+![cod-srv-nginx-optimization-check](images/module-B/13/cod-srv-nginx-optimization-check.png)
+
+### 20.24. Запуск и проверка служб
+
+```bash
+systemctl enable --now nginx
+systemctl enable --now pgadmin4
+systemctl status nginx pgadmin4 --no-pager -l
+systemctl is-active postgresql nginx pgadmin4
+systemctl is-enabled postgresql nginx pgadmin4
+ss -lntp | grep -E ':(5050|8765|5432)[[:space:]]'
+ls -lah /var/lib/pgadmin4/
+journalctl -u pgadmin4 -n 40 --no-pager
+```
+
+NGINX слушает 5050, pgAdmin4 — 127.0.0.1:8765, PostgreSQL — 127.0.0.1:5432. База настроек pgadmin4.sql создана. Штатный pgAdmin4 использует Werkzeug; для промышленного развёртывания необходим полноценный WSGI-сервер. На изолированном учебном стенде оставлена штатная служба ALT. Инициализация занимает несколько минут.
+
+![cod-srv-pgadmin-services-start](images/module-B/13/cod-srv-pgadmin-services-start.png)
+
+![cod-srv-pgadmin-services-ports-check](images/module-B/13/cod-srv-pgadmin-services-ports-check.png)
+
+![cod-srv-pgadmin-initialization-check](images/module-B/13/cod-srv-pgadmin-initialization-check.png)
+
+### 20.25–20.26. Проверка и оптимизация NGINX
+
+```bash
+nginx -t && systemctl reload nginx
+grep worker_processes /etc/nginx/nginx.conf
+ps -eo pid,ppid,cmd | grep '[n]ginx:'
+curl -I http://cod-srv.cod.ssa.prof:5050/
+curl --cacert /etc/openssl/CA/certs/ca.crt -sS -L --max-time 30 -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' https://cod-srv.cod.ssa.prof:5050/
+```
+
+Подтверждены HTTP 301, затем 200, TLS verify 0. После оптимизации NGINX имеет два рабочих процесса и проверка синтаксиса проходит без предупреждений.
+
+![cod-srv-pgadmin-https-redirect-check](images/module-B/13/cod-srv-pgadmin-https-redirect-check.png)
+
+### 20.27. Проверка с COD-ADMIN
+
+```bash
+hostname -f
+getent hosts cod-srv.cod.ssa.prof
+curl -I http://cod-srv.cod.ssa.prof:5050/
+curl -sS -L --max-time 30 -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' https://cod-srv.cod.ssa.prof:5050/
+```
+
+В Firefox открыть http://cod-srv.cod.ssa.prof:5050/ и убедиться в перенаправлении на HTTPS без обхода предупреждений. Проверить значок замка: Firefox доверяет частному CA через ранее настроенное системное хранилище; сообщение о нестандартном издателе не является блокировкой.
+
+![cod-admin-pgadmin-https-trust-check](images/module-B/13/cod-admin-pgadmin-https-trust-check.png)
+
+![cod-admin-pgadmin-https-login-page](images/module-B/13/cod-admin-pgadmin-https-login-page.png)
+
+![cod-admin-pgadmin-browser-certificate](images/module-B/13/cod-admin-pgadmin-browser-certificate.png)
+
+### 20.28. Вход в pgAdmin4
+
+Войти как pgadmin@cod.ssa.prof с паролем из задания.
+
+![cod-admin-pgadmin-dashboard](images/module-B/13/cod-admin-pgadmin-dashboard.png)
+
+### 20.29. Регистрация PostgreSQL
+
+Servers → Register → Server (или Add New Server). General: Name = COD-SRV PostgreSQL 18; Server group = Servers; Connect now = on; Shared = off. Connection: Host = 127.0.0.1; Port = 5432; Maintenance database = postgres; Username = superadmin; пароль согласно заданию; Save password = on; Role и Service пустые. Нажать Save. PostgreSQL не открываем в сеть: соединение выполняет pgAdmin4 на COD-SRV.
+
+![cod-admin-pgadmin-register-general](images/module-B/13/cod-admin-pgadmin-register-general.png)
+
+![cod-admin-pgadmin-register-connection](images/module-B/13/cod-admin-pgadmin-register-connection.png)
+
+![cod-admin-pgadmin-postgresql-connected](images/module-B/13/cod-admin-pgadmin-postgresql-connected.png)
+
+### 20.30. Проверка Query Tool
+
+Выбрать Databases → postgres → Query Tool. Выполнить последовательно:
+
+```sql
+SELECT current_user, current_database(), inet_server_addr(), inet_server_port(),
+current_setting('is_superuser') AS is_superuser, version();
+```
+
+```sql
+SELECT rolname, rolsuper, rolcanlogin FROM pg_roles
+WHERE rolname IN ('postgres','superadmin') ORDER BY rolname;
+```
+
+```sql
+SELECT datname, pg_get_userbyid(datdba) AS owner,
+pg_size_pretty(pg_database_size(datname)) AS size
+FROM pg_database WHERE datallowconn ORDER BY datname;
+```
+
+Запросы выполнены; часть значений обрезана в интерфейсе. Полномочия ранее подтверждены в psql.
+
+![cod-admin-pgadmin-query-tool-check](images/module-B/13/cod-admin-pgadmin-query-tool-check.png)
+
+![cod-admin-pgadmin-roles-check](images/module-B/13/cod-admin-pgadmin-roles-check.png)
+
+![cod-admin-pgadmin-databases-check](images/module-B/13/cod-admin-pgadmin-databases-check.png)
+
+### 20.31. Проверка после перезагрузки
+
+До перезагрузки закрыть Query Tool, убедиться в отсутствии активных работ, предупредить о временной недоступности DNS/DHCP.
+
+```bash
+hostname -f
+uptime
+systemctl is-active postgresql nginx pgadmin4
+systemctl is-enabled postgresql nginx pgadmin4
+free -h
+df -h /
+sync
+systemctl reboot
+```
+
+После перезагрузки не считать кратковременную недоступность DNS неисправностью. При необходимости подключиться по IP 192.168.10.3 или открыть консоль.
+
+![cod-srv-postgresql-before-reboot](images/module-B/13/cod-srv-postgresql-before-reboot.png)
+
+![cod-admin-dns-after-reboot-error](images/module-B/13/cod-admin-dns-after-reboot-error.png)
+
+### 20.31.2–20.31.3. Восстановление служб
+
+```bash
+hostname -f
+uptime
+ip -br a
+systemctl is-active postgresql nginx pgadmin4
+systemctl is-enabled postgresql nginx pgadmin4
+ss -lntp | grep -E ':(5050|8765|5432)[[:space:]]'
+pg_isready
+systemctl is-active named kea-dhcp4 kea-dhcp-ddns chronyd sshd
+chronyc sources -n
+free -h
+df -h /
+```
+
+Через две минуты после загрузки named ещё inactive, порт 8765 ещё не слушался. Позже DNS и pgAdmin4 стали доступны; пользователь подтвердил, что требовалось дождаться загрузки. Дополнительная проверка named после восстановления отдельно не зафиксирована. Конфигурацию DNS не изменяли.
+
+![cod-srv-postgresql-after-reboot](images/module-B/13/cod-srv-postgresql-after-reboot.png)
+
+![cod-srv-infrastructure-after-reboot](images/module-B/13/cod-srv-infrastructure-after-reboot.png)
+
+### 20.31.4–20.31.5. Итоговая проверка
+
+На COD-ADMIN повторить getent hosts и обе проверки curl из 20.27. Получены 301, 200 и TLS verify 0. Открыть pgAdmin4 по HTTPS, убедиться, что зарегистрированный сервер сохранился. Выполнить в Query Tool:
+
+```sql
+SELECT current_user AS login,
+current_setting('is_superuser') AS admin,
+current_setting('server_version') AS version;
+```
+
+Подтверждены повторное подключение и выполнение SQL от superadmin после перезагрузки. Требования 13.1–13.2.4 выполнены по результатам практической проверки.
+
+![cod-admin-pgadmin-after-reboot-https](images/module-B/13/cod-admin-pgadmin-after-reboot-https.png)
+
+![cod-admin-pgadmin-final-check](images/module-B/13/cod-admin-pgadmin-final-check.png)
+
+Изображения: images/module-B/13/. Архив из 68 PNG подготовлен для ручной загрузки в репозиторий; до загрузки изображения в GitHub не отображаются.
