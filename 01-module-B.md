@@ -5950,3 +5950,298 @@ pvesm status
 ![cod-admin-node-web-ip](images/module-B/10/cod-admin-node-web-ip.png)
 
 Пункты 10.1–10.3.2 и доступ по двум адресам подтверждены. Доверенный HTTPS (10.4–10.4.1) остаётся до настройки CA; наличие исключения в браузере не считать выполнением требования. 
+
+## Этап 18. PUB — базовая конфигурация и публичная маршрутизация
+
+Связанные требования: 1.1.1, 1.1.4 (имя), базовое администрирование, сеть COD/PUBLIC, DNS, NTP. Отдельная нумерация 18 относится к порядку решения, а не к номеру конкурсного задания.
+
+### 18.2–18.4. Первоначальная диагностика
+
+На локальной консоли PUB от root:
+
+```bash
+hostname
+hostname -f
+cat /etc/os-release
+ip -br a
+ip -br link
+ip route
+cat /etc/resolv.conf
+```
+
+![pub-network-before](images/module-B/04/pub-network-before.png)
+
+```bash
+ls -la /etc/net/ifaces/
+cat /etc/net/ifaces/ens18/options
+cat /etc/hostname
+cat /etc/hosts
+systemctl is-active network
+```
+
+![pub-network-config-before](images/module-B/04/pub-network-config-before.png)
+
+```bash
+apt-repo list
+rpm -q sudo openssh-server chrony bind-utils
+systemctl is-active sshd chronyd
+ss -lntup
+```
+
+![pub-packages-before](images/module-B/01/pub-packages-before.png)
+
+ALT Server 11.0 p11, ETCNet, ens18 UP, IPv4 отсутствует, BOOTPROTO=dhcp. SSH и chrony установлены; bind-utils отсутствует. Имя pub уже задано.
+
+### 18.6–18.7. Имя и статическая сеть
+
+По заданию 1.1.4 доменное имя для PUB не требуется. На чистом узле:
+
+```bash
+hostnamectl set-hostname pub
+hostnamectl --static
+```
+
+
+
+На стенде имя уже было pub; итоговое имя подтверждено. Адрес 212.78.93.2/24 выбран в рамках нашей схемы. Шлюз 212.78.93.1, DNS 192.168.10.3, домен поиска cod.ssa.prof. Порт COD-SW-CORE — access VLAN 30, поэтому VLAN-интерфейс на PUB не создаётся.
+
+**Имя интерфейса может отличаться.** Сначала проверить ip -br link и подставить фактическое имя вместо ens18 во все пути.
+
+```bash
+cp -a /etc/net /root/net-backup-$(date +%F-%H%M%S)
+mkdir -p /etc/net/ifaces/ens18
+cat > /etc/net/ifaces/ens18/options <<'EOF'
+TYPE=eth
+BOOTPROTO=static
+CONFIG_IPV4=yes
+DISABLED=no
+NM_CONTROLLED=no
+SYSTEMD_CONTROLLED=no
+ON_BOOT=yes
+EOF
+echo '212.78.93.2/24' > /etc/net/ifaces/ens18/ipv4address
+echo 'default via 212.78.93.1' > /etc/net/ifaces/ens18/ipv4route
+cat > /etc/net/ifaces/ens18/resolv.conf <<'EOF'
+search cod.ssa.prof
+nameserver 192.168.10.3
+EOF
+```
+
+![pub-network-config](images/module-B/04/pub-network-config.png)
+
+```bash
+hostname
+cat /etc/net/ifaces/ens18/options
+cat /etc/net/ifaces/ens18/ipv4address
+cat /etc/net/ifaces/ens18/ipv4route
+cat /etc/net/ifaces/ens18/resolv.conf
+```
+
+![pub-network-config-check](images/module-B/04/pub-network-config-check.png)
+
+Применить на локальной консоли:
+
+```bash
+systemctl restart network
+hostname
+ip -br a
+ip route
+cat /etc/resolv.conf
+systemctl is-active network
+```
+
+![pub-network-final-check](images/module-B/04/pub-network-final-check.png)
+
+### 18.8–18.9. Проверка связности
+
+На PUB:
+
+```bash
+ping -c 3 -W 2 212.78.93.1
+ping -c 3 -W 2 192.168.10.3
+ping -c 3 -W 2 192.168.10.4
+ping -c 3 -W 2 192.168.20.2
+ping -c 3 -W 2 44.44.44.44
+```
+
+![pub-connectivity-internal-check](images/module-B/04/pub-connectivity-internal-check.png)
+
+До COD-SRV получено 2/3 ответа, остальные 3/3. Причина единичной потери не установлена.
+
+```bash
+ping -c 3 -W 2 77.88.8.8
+ping -4 -c 3 -W 2 ya.ru
+```
+
+![pub-connectivity-internet-check](images/module-B/04/pub-connectivity-internet-check.png)
+
+На COD-ADMIN:
+
+```bash
+hostname
+ping -c 5 -W 2 212.78.93.2
+ip route get 212.78.93.2
+```
+
+![cod-admin-pub-connectivity-check](images/module-B/04/cod-admin-pub-connectivity-check.png)
+
+Подтверждены 5/5 ответов, маршрут через 192.168.10.1. PUB не требует PAT на COD-GW, публичный префикс маршрутизируется внутри стенда; доступ в реальный Интернет зависит от внешнего NAT GW-CORE.
+
+### 18.10. Пакеты
+
+При медленном или недоступном штатном зеркале — необязательный блок смены репозитория (сохранить p11 и проверку подписей):
+
+```bash
+cp -a /etc/apt /root/apt-backup-$(date +%F-%H%M%S)
+find /etc/apt -type f -name '*.list' -exec sed -i -E 's|https?://ftp\.altlinux\.org(/pub/distributions/ALTLinux)?|http://mirror.yandex.ru/altlinux|g' {} +
+apt-repo list
+time apt-get update
+```
+
+
+
+Если штатное зеркало работает нормально, достаточно apt-get update. Отдельного снимка смены зеркала PUB нет. Полное обновление системы не требуется.
+
+```bash
+apt-get install -y sudo openssh-server chrony bind-utils
+hostname
+rpm -q sudo openssh-server chrony bind-utils
+```
+
+![pub-packages-check](images/module-B/01/pub-packages-check.png)
+
+### 18.11. Master и sudo
+
+```bash
+id master >/dev/null 2>&1 || useradd -m -s /bin/bash master
+passwd master
+usermod -aG wheel master
+control sudo wheelonly
+```
+
+![pub-master-create](images/module-B/01/pub-master-create.png)
+
+Пароль — согласно конкурсному заданию. После passwd вводить следующие команды отдельно.
+
+```bash
+mkdir -p /etc/sudoers.d
+echo 'master ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/99-master
+chown root:root /etc/sudoers.d/99-master
+chmod 0400 /etc/sudoers.d/99-master /etc/sudoers
+for file in /etc/sudoers.d/99-sudopw /etc/sudoers.d/zfs
+do
+    if [ -f "$file" ]; then
+        chown root:root "$file"
+        chmod 0400 "$file"
+    fi
+done
+visudo -c
+```
+
+![pub-sudo-config](images/module-B/01/pub-sudo-config.png)
+
+```bash
+hostname
+id master
+control sudo
+ls -l /etc/sudoers.d/
+visudo -c
+sudo -l -U master
+```
+
+![pub-master-sudo-check](images/module-B/01/pub-master-sudo-check.png)
+
+```bash
+su - master
+sudo -k
+sudo whoami
+```
+
+![pub-master-sudo-test](images/module-B/01/pub-master-sudo-test.png)
+
+Получен root, все файлы parsed OK. Предупреждение unused User_Alias WHEEL_USERS не блокирует sudo. Выйти из оболочки master командой exit.
+
+### 18.12. SSH
+
+```bash
+sshd -t && systemctl enable --now sshd
+hostname
+systemctl is-active sshd
+systemctl is-enabled sshd
+sshd -T | grep -E '^(port|permitrootlogin|passwordauthentication) '
+ss -lntp | grep ':22'
+```
+
+![pub-ssh-config-check](images/module-B/01/pub-ssh-config-check.png)
+
+На COD-ADMIN открыть отдельный терминал:
+
+```bash
+ssh master@212.78.93.2
+sudo -i
+whoami
+hostname
+ip -br a
+```
+
+![pub-ssh-remote-sudo-check](images/module-B/01/pub-ssh-remote-sudo-check.png)
+
+Подтверждены вход и повышение привилегий. При первом подключении сверять отпечаток ключа на консоли. SSH с паролем используется в рамках изолированного конкурсного стенда; внешнее открытие SSH не требуется.
+
+### 18.13. NTP
+
+На PUB через SSH от root:
+
+```bash
+timedatectl set-timezone Europe/Moscow
+cp -a /etc/chrony.conf /root/chrony.conf.bak
+control chrony client
+sed -i -E 's/^[[:space:]]*(pool|server|peer|local|allow)[[:space:]]/#&/' /etc/chrony.conf
+echo 'server 44.44.44.44 iburst' >> /etc/chrony.conf
+systemctl enable --now chronyd
+systemctl restart chronyd
+chronyc waitsync 30
+```
+
+![pub-ntp-config](images/module-B/09/pub-ntp-config.png)
+
+```bash
+hostname
+control chrony
+grep -Ev '^#|^$' /etc/chrony.conf
+timedatectl
+chronyc sources -n
+chronyc tracking
+systemctl is-active chronyd
+systemctl is-enabled chronyd
+```
+
+![pub-ntp-check](images/module-B/09/pub-ntp-check.png)
+
+Источник ^* 44.44.44.44, stratum клиента 6, Leap status Normal, синхронизация yes, active/enabled.
+
+### 18.14. Публичная маршрутизация
+
+На GW-CORE:
+
+```bash
+hostname
+ip route get 212.78.93.2
+ping -c 5 -W 2 212.78.93.2
+vtysh -c 'show ip bgp 212.78.93.0/24'
+```
+
+![gw-core-pub-routing-check](images/module-B/06/gw-core-pub-routing-check.png)
+
+Маршрут ядра via 84.212.78.10 dev ens19; BGP next hop 11.11.11.11, AS path 65005, valid/internal/best. Ping 5/5.
+На PROVIDER-SW:
+
+```bash
+hostname
+ip route get 212.78.93.2
+ping -c 5 -W 2 212.78.93.2
+```
+
+![provider-sw-pub-connectivity-check](images/module-B/06/provider-sw-pub-connectivity-check.png)
+
+Маршрут через 78.23.0.1 dev MGMT, ping 5/5. Базовая конфигурация PUB и связность внутри провайдерской сети подтверждены. Проверка после перезагрузки PUB не проводилась; отдельные прикладные сервисы здесь не настраивались.
