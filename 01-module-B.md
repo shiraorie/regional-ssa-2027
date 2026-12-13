@@ -7223,7 +7223,7 @@ current_setting('server_version') AS version;
 
 ## Этап 21. Zabbix — система мониторинга (задание 14)
 
-Задание выполняется по оригинальному конкурсному заданию. Пароли не выдумывать и не публиковать в скриншотах. Текущий статус: сервер и Linux-агенты работают, группы созданы и назначены; Proxmox API и SNMP требуют завершения.
+Задание выполняется по оригинальному конкурсному заданию. Пароли не выдумывать и не публиковать в скриншотах. Статус: задание 14 завершено по результатам практической проверки; группы и часовой пояс дополнительно подтверждены оператором стенда.
 
 ### 21.1. Исходная диагностика COD-SRV и установка пакетов
 
@@ -7324,8 +7324,6 @@ SELECT has_schema_privilege(current_user,'public','CREATE') AS can_create;
 \dt
 \q
 ```
-
-![cod-srv-zabbix-db-login-error](images/module-B/14/cod-srv-zabbix-db-login-error.png)
 
 ![cod-srv-zabbix-db-role-create](images/module-B/14/cod-srv-zabbix-db-role-create.png)
 
@@ -7547,8 +7545,6 @@ test ! -e "$HOME/Downloads/zabbix.conf.php" && echo "Downloaded configuration re
 
 ![cod-srv-zabbix-frontend-config-check](images/module-B/14/cod-srv-zabbix-frontend-config-check.png)
 
-![cod-admin-zabbix-config-permission-error](images/module-B/14/cod-admin-zabbix-config-permission-error.png)
-
 ![cod-srv-zabbix-php-fpm-process-identity](images/module-B/14/cod-srv-zabbix-php-fpm-process-identity.png)
 
 ![cod-srv-zabbix-frontend-config-permissions-fixed](images/module-B/14/cod-srv-zabbix-frontend-config-permissions-fixed.png)
@@ -7581,8 +7577,6 @@ tail -n 25 /var/log/zabbix/zabbix_server.log
 
 ![cod-admin-zabbix-admin-profile](images/module-B/14/cod-admin-zabbix-admin-profile.png)
 
-![cod-admin-zabbix-password-policy-error](images/module-B/14/cod-admin-zabbix-password-policy-error.png)
-
 ![cod-admin-zabbix-password-policy-after](images/module-B/14/cod-admin-zabbix-password-policy-after.png)
 
 ![cod-admin-zabbix-password-session-expired](images/module-B/14/cod-admin-zabbix-password-session-expired.png)
@@ -7597,10 +7591,16 @@ tail -n 25 /var/log/zabbix/zabbix_server.log
 
 ![cod-srv-zabbix-final-logs-check](images/module-B/14/cod-srv-zabbix-final-logs-check.png)
 
-### 21.11. Локальный агент COD-SRV
+### 21.11. Инструменты проверки и необязательный локальный агент COD-SRV
 
 ```bash
-apt-get install -y zabbix-agent net-snmp-clients net-snmp-utils snmp-mibs-std
+apt-get install -y net-snmp-clients net-snmp-utils snmp-mibs-std
+```
+
+Следующий блок нужен только для дополнительного мониторинга самого COD-SRV и проверки локального агента; для четырёх обязательных узлов его можно пропустить. Если утилита zabbix_get отсутствует, установить пакет zabbix-agent, как на проверенном стенде.
+
+```bash
+apt-get install -y zabbix-agent
 rpm -q zabbix-agent net-snmp-clients net-snmp-utils snmp-mibs-std
 CONF=/etc/zabbix/zabbix_agentd.conf
 cp -a "$CONF" "$CONF.bak-$(date +%F-%H%M%S)"
@@ -7644,9 +7644,9 @@ Server и ServerActive = 127.0.0.1, Hostname=cod-srv.cod.ssa.prof. В Data colle
 
 ![cod-srv-zabbix-gateway-discovery](images/module-B/14/cod-srv-zabbix-gateway-discovery.png)
 
-### 21.12. Исправление DNS для мониторинга
+### 21.12. DNS для мониторинга (только если записи отсутствуют)
 
-На COD-SRV обнаружено отсутствие внутренней A/PTR записи COD-GW. PUB находится в публичной зоне ssa.prof, а не cod.ssa.prof. Внешнее имя cod-gw.ssa.prof указывает на 55.55.55.55, внутреннее cod-gw.cod.ssa.prof — на 192.168.10.1. Для SNMP внутри ЦОД использовать внутреннее имя. BIND и Kea работали, исправляем записи, не расширяя TSIG policy.
+Если внутренние A/PTR записи COD-GW уже существуют и корректны, этот раздел пропустить. На исходном стенде обнаружено их отсутствие. PUB находится в публичной зоне ssa.prof, а не cod.ssa.prof. Внешнее имя cod-gw.ssa.prof указывает на 55.55.55.55, внутреннее cod-gw.cod.ssa.prof — на 192.168.10.1. Для SNMP внутри ЦОД использовать внутреннее имя. BIND и Kea работали, исправляем записи, не расширяя TSIG policy.
 
 ```bash
 systemctl status bind --no-pager -l
@@ -8014,8 +8014,6 @@ fi
 
 На стенде первоначально введены 4 символа вместо 36; это вызвало HTTP 401. Также Bash интерпретировал !monitoring в двойных кавычках как обращение к истории (event not found). Использовать одинарные кавычки вокруг постоянной части заголовка; можно дополнительно отключить history expansion командой set +H. При неправильном формате повторить ввод.
 
-![cod-srv-proxmox-api-token-format-error](images/module-B/14/cod-srv-proxmox-api-token-format-error.png)
-
 ```bash
 for ENDPOINT in version nodes cluster/resources; do
   echo "===== $ENDPOINT ====="
@@ -8070,8 +8068,6 @@ runuser -u zabbix -- curl -sS -o /dev/null \
 
 ![cod-srv-zabbix-proxmox-log-check](images/module-B/14/cod-srv-zabbix-proxmox-log-check.png)
 
-![cod-srv-zabbix-proxmox-api-errors](images/module-B/14/cod-srv-zabbix-proxmox-api-errors.png)
-
 ![cod-srv-proxmox-system-ca-check](images/module-B/14/cod-srv-proxmox-system-ca-check.png)
 
 ![cod-srv-proxmox-zabbix-ca-check](images/module-B/14/cod-srv-proxmox-zabbix-ca-check.png)
@@ -8111,9 +8107,7 @@ Data collection → Hosts → NODE → Discovery: проверить пять п
 
 ![cod-srv-proxmox-api-master-items](images/module-B/14/cod-srv-proxmox-api-master-items.png)
 
-Monitoring → Latest data → NODE. Не фильтровать Name по слову Proxmox: имена элементов не обязаны содержать название шаблона, поэтому такой фильтр дал No data found. Очистить Name, нажать Apply. Видно 144 элемента, 132 Normal и 12 Not supported, обнаружены node и четыре хранилища.
-
-![cod-srv-proxmox-latest-data-filter-empty](images/module-B/14/cod-srv-proxmox-latest-data-filter-empty.png)
+Monitoring → Latest data → NODE. Оставить поле Name пустым: имена элементов не обязаны содержать название шаблона. Очистить Name, нажать Apply. Видно 144 элемента, 132 Normal и 12 Not supported, обнаружены node и четыре хранилища.
 
 ![cod-srv-proxmox-discovered-metrics](images/module-B/14/cod-srv-proxmox-discovered-metrics.png)
 
@@ -8129,7 +8123,7 @@ Monitoring → Latest data → NODE. Не фильтровать Name по сл�
 
 ![cod-srv-proxmox-storage-metrics](images/module-B/14/cod-srv-proxmox-storage-metrics.png)
 
-Мониторинг NODE через API и обнаружение хранилищ подтверждены. Мониторинг отдельных ВМ пока не подтверждён: в ответе cluster/resources на момент проверки нет QEMU/LXC. Не считать задание 14 целиком завершённым: COD-GW через SNMP проверен (21.24–21.27); остаётся итоговая проверка требований задания.
+Мониторинг NODE через API и обнаружение хранилищ подтверждены. Мониторинг отдельных ВМ пока не подтверждён: в ответе cluster/resources на момент проверки нет QEMU/LXC. COD-GW через SNMP проверяется в 21.24–21.27; итоговая сверка приведена в 21.28.
 
 
 ### 21.24. Настройка SNMP на COD-GW
@@ -8247,6 +8241,21 @@ grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 
 В журнале остались ошибки предварительной обработки system.sw.os[sysDescr.0] и entity_sn.discovery. Проверить **Monitoring → Latest data → State: Not supported** и **Data collection → Hosts → COD-GW → Discovery**. Не отключать элементы вслепую. Долговременная стабильность и полное отсутствие неподдерживаемых элементов пока не подтверждены.
 
-Базовый SNMP-мониторинг и получение статистики интерфейсов через Cisco IOS by SNMP подтверждены. Задание 14 целиком не закрывать до итоговой сверки требований.
+Базовый SNMP-мониторинг и получение статистики интерфейсов через Cisco IOS by SNMP подтверждены. Итоговая сверка требований приведена в 21.28.
 
 [История диагностики, альтернативный шаблон и промежуточные скриншоты](diagnostics/14-cod-gw-snmp.md).
+
+### 21.28. Итоговая проверка задания 14
+
+На COD-ADMIN открыть **Data collection → Hosts**. Проверить четыре обязательных узла:
+
+| Узел | Группа | DNS интерфейса | Шаблон |
+|---|---|---|---|
+| PUB | Servers | pub.ssa.prof | Linux by Zabbix agent |
+| DATA | Servers | data.cod.ssa.prof | Linux by Zabbix agent |
+| NODE | Hypervisors | node.cod.ssa.prof | Linux by Zabbix agent; Proxmox VE by HTTP |
+| COD-GW | Network devices | cod-gw.cod.ssa.prof | Cisco IOS by SNMP |
+
+![Итоговый список узлов Zabbix](images/module-B/14/zabbix-all-hosts-final.png)
+
+На итоговом снимке все четыре узла включены, ZBX/SNMP зелёные, шаблоны и DNS-интерфейсы соответствуют заданию. COD-SRV — дополнительный узел, удалять его не требуется. Группы и Default time zone Europe/Moscow (Administration → General → GUI) подтверждены оператором стенда без отдельных итоговых снимков. Проверки HTTPS, перенаправления, PostgreSQL и входа Admin описаны выше. Отдельные неподдерживаемые метрики стандартных шаблонов не являются самостоятельным требованием задания; не отключать их без анализа. Задание 14 завершено для учебного стенда; это не официальная экспертная оценка.
