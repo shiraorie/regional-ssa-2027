@@ -7223,7 +7223,7 @@ current_setting('server_version') AS version;
 
 ## Этап 21. Zabbix — система мониторинга (задание 14)
 
-Задание выполняется по оригинальному конкурсному заданию. Пароли не выдумывать и не публиковать в скриншотах. Текущий статус: сервер и Linux-агенты работают, группы, Proxmox и SNMP требуют завершения.
+Задание выполняется по оригинальному конкурсному заданию. Пароли не выдумывать и не публиковать в скриншотах. Текущий статус: сервер и Linux-агенты работают, группы созданы и назначены; Proxmox API и SNMP требуют завершения.
 
 ### 21.1. Исходная диагностика COD-SRV и установка пакетов
 
@@ -7774,7 +7774,7 @@ ss -lnt | grep ':10050'
 tail -n 15 /var/log/zabbix/zabbix_agentd.log
 ```
 
-На COD-SRV выполнить удалённый опрос (см. 21.16). До регистрации host not found для active checks ожидаемо. В веб-интерфейсе Data collection → Hosts → Create host: Host name PUB, DNS pub.ssa.prof, IP 212.78.93.2, Connect to DNS, port 10050, шаблон Linux by Zabbix agent. На снимках выбрана Linux servers; итоговая обязательная группа Servers ещё должна быть назначена. После Add зелёный ZBX, в логе active check configuration update is working again. В Latest data видно 77 элементов, из них 12 Not supported на момент снимка; не считать все метрики проверенными.
+На COD-SRV выполнить удалённый опрос (см. 21.16). До регистрации host not found для active checks ожидаемо. В веб-интерфейсе Data collection → Hosts → Create host: Host name PUB, DNS pub.ssa.prof, IP 212.78.93.2, Connect to DNS, port 10050, шаблон Linux by Zabbix agent. На снимках выбрана Linux servers; итоговая обязательная группа Servers назначена на этапе 21.17. После Add зелёный ZBX, в логе active check configuration update is working again. В Latest data видно 77 элементов, из них 12 Not supported на момент снимка; не считать все метрики проверенными.
 
 ![pub-zabbix-network-before](images/module-B/14/pub-zabbix-network-before.png)
 
@@ -7812,7 +7812,7 @@ ListenIP=192.168.20.2
 ListenPort=10050
 ```
 
-Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить через zabbix_get по data.cod.ssa.prof. Создать DATA в Zabbix: DNS data.cod.ssa.prof, IP 192.168.20.2, Connect to DNS, port 10050, Linux by Zabbix agent. Обязательная группа Servers; пока на снимке Linux servers. Агент отвечает.
+Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить через zabbix_get по data.cod.ssa.prof. Создать DATA в Zabbix: DNS data.cod.ssa.prof, IP 192.168.20.2, Connect to DNS, port 10050, Linux by Zabbix agent. На исходном снимке Linux servers; итоговая группа Servers назначена на этапе 21.17. Агент отвечает.
 
 ![data-zabbix-network-before](images/module-B/14/data-zabbix-network-before.png)
 
@@ -7844,7 +7844,7 @@ ListenIP=192.168.10.4
 ListenPort=10050
 ```
 
-Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить zabbix_get по node.cod.ssa.prof. Создать NODE в Zabbix: DNS node.cod.ssa.prof, IP 192.168.10.4, Connect to DNS, port 10050, Linux by Zabbix agent. На снимке Linux servers; требуется Hypervisors и дополнительный шаблон Proxmox VE by HTTP с рабочей авторизацией API. Этот дополнительный этап ещё не выполнен.
+Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить zabbix_get по node.cod.ssa.prof. Создать NODE в Zabbix: DNS node.cod.ssa.prof, IP 192.168.10.4, Connect to DNS, port 10050, Linux by Zabbix agent. На исходном снимке Linux servers; группа Hypervisors назначена на этапе 21.17. Требуется дополнительный шаблон Proxmox VE by HTTP с рабочей авторизацией API. Этот дополнительный этап ещё не выполнен.
 
 ![node-zabbix-agent-installed](images/module-B/14/node-zabbix-agent-installed.png)
 
@@ -7874,10 +7874,42 @@ done
 
 Все четыре агента возвращают agent.ping=1 и версию 7.0.32, в Hosts зелёный ZBX. Latest data содержит элементы PUB, DATA, NODE; наличие всех значений отдельно не подтверждено.
 
-**Не считать задание 14 закрытым.** Требуется создать/назначить Servers для PUB и DATA; Hypervisors для NODE и настроить Proxmox VE by HTTP; Network devices для COD-GW и Cisco IOS by SNMP; проверить фактический сбор данных, итоговый список узлов и соответствие 14.4.1–14.4.6.1. Снимки повторного входа Admin не требуем, вход подтверждён пользователем. Архив восстановленных PNG предназначен для ручной загрузки в images/module-B/14/; до загрузки часть ссылок будет отсутствовать.
+**Не считать задание 14 закрытым.** Группы Servers, Hypervisors и Network devices созданы (см. 21.17). Требуется настроить Proxmox VE by HTTP для NODE; добавить COD-GW в Network devices с Cisco IOS by SNMP; проверить фактический сбор данных, итоговый список узлов и соответствие 14.4.1–14.4.6.1. Снимки повторного входа Admin не требуем, вход подтверждён пользователем. Восстановленные PNG загружены в images/module-B/14/.
 
 ![zabbix-all-linux-hosts-added](images/module-B/14/zabbix-all-linux-hosts-added.png)
 
 ![zabbix-linux-hosts-latest-data](images/module-B/14/zabbix-linux-hosts-latest-data.png)
 
 ![zabbix-all-agents-check](images/module-B/14/zabbix-all-agents-check.png)
+
+
+### 21.17. Создание групп и распределение узлов
+
+На COD-ADMIN открыть веб-интерфейс Zabbix по адресу https://cod-srv.cod.ssa.prof:8080/. Перейти в **Data collection → Host groups → Create host group**. Создать группы `Servers`, `Hypervisors`, `Network devices`, если они ещё отсутствуют. Не удалять стандартные группы.
+
+![Созданные группы](images/module-B/14/zabbix-host-groups-created.png)
+
+Перейти в **Data collection → Hosts → PUB**. В поле **Host groups** выбрать Servers и убрать Linux servers. Остальные параметры, включая шаблон Linux by Zabbix agent, DNS pub.ssa.prof и порт 10050, не изменять. Нажать Update.
+
+![Группа PUB](images/module-B/14/pub-zabbix-host-group.png)
+
+Аналогично для DATA выбрать Servers вместо Linux servers, оставить DNS data.cod.ssa.prof и порт 10050, нажать Update.
+
+![Группа DATA](images/module-B/14/data-zabbix-host-group.png)
+
+Для NODE выбрать Hypervisors вместо Linux servers. Сохранить Linux by Zabbix agent, DNS node.cod.ssa.prof и порт 10050. Нажать Update.
+
+![Группа NODE](images/module-B/14/node-zabbix-host-group.png)
+
+Вернуться в Data collection → Host groups и проверить итог:
+
+| Группа | Узлы |
+|---|---|
+| Servers | DATA, PUB |
+| Hypervisors | NODE |
+| Network devices | Пока пустая, предназначена для COD-GW |
+| Zabbix servers | COD-SRV |
+
+![Итоговое распределение](images/module-B/14/zabbix-host-groups-final.png)
+
+Результат подтверждён снимками. Linux servers оставлена пустой. Мониторинг через Proxmox API и SNMP пока не завершён.
