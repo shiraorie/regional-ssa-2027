@@ -7844,7 +7844,7 @@ ListenIP=192.168.10.4
 ListenPort=10050
 ```
 
-Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить zabbix_get по node.cod.ssa.prof. Создать NODE в Zabbix: DNS node.cod.ssa.prof, IP 192.168.10.4, Connect to DNS, port 10050, Linux by Zabbix agent. На исходном снимке Linux servers; группа Hypervisors назначена на этапе 21.17. Требуется дополнительный шаблон Proxmox VE by HTTP с рабочей авторизацией API. Этот дополнительный этап ещё не выполнен.
+Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить zabbix_get по node.cod.ssa.prof. Создать NODE в Zabbix: DNS node.cod.ssa.prof, IP 192.168.10.4, Connect to DNS, port 10050, Linux by Zabbix agent. На исходном снимке Linux servers; группа Hypervisors назначена на этапе 21.17. Требуется дополнительный шаблон Proxmox VE by HTTP с рабочей авторизацией API. Дополнительный этап выполнен, см. 21.18–21.23.
 
 ![node-zabbix-agent-installed](images/module-B/14/node-zabbix-agent-installed.png)
 
@@ -7874,7 +7874,7 @@ done
 
 Все четыре агента возвращают agent.ping=1 и версию 7.0.32, в Hosts зелёный ZBX. Latest data содержит элементы PUB, DATA, NODE; наличие всех значений отдельно не подтверждено.
 
-**Не считать задание 14 закрытым.** Группы Servers, Hypervisors и Network devices созданы (см. 21.17). Требуется настроить Proxmox VE by HTTP для NODE; добавить COD-GW в Network devices с Cisco IOS by SNMP; проверить фактический сбор данных, итоговый список узлов и соответствие 14.4.1–14.4.6.1. Снимки повторного входа Admin не требуем, вход подтверждён пользователем. Восстановленные PNG загружены в images/module-B/14/.
+**Не считать задание 14 закрытым.** Группы Servers, Hypervisors и Network devices созданы (см. 21.17). Proxmox VE by HTTP для NODE настроен (21.18–21.23); требуется добавить COD-GW в Network devices с Cisco IOS by SNMP; проверить фактический сбор данных, итоговый список узлов и соответствие 14.4.1–14.4.6.1. Снимки повторного входа Admin не требуем, вход подтверждён пользователем. Восстановленные PNG загружены в images/module-B/14/.
 
 ![zabbix-all-linux-hosts-added](images/module-B/14/zabbix-all-linux-hosts-added.png)
 
@@ -7912,4 +7912,221 @@ done
 
 ![Итоговое распределение](images/module-B/14/zabbix-host-groups-final.png)
 
-Результат подтверждён снимками. Linux servers оставлена пустой. Мониторинг через Proxmox API и SNMP пока не завершён.
+Результат подтверждён снимками. Linux servers оставлена пустой. Мониторинг через Proxmox API выполнен (21.18–21.23); SNMP пока не завершён.
+
+### 21.18. Подготовка Proxmox VE к мониторингу через API
+
+На NODE от root:
+
+```bash
+hostname -f
+ip -br a
+pveversion
+pvecm status
+systemctl is-active pveproxy pvedaemon pvestatd
+systemctl is-enabled pveproxy pvedaemon pvestatd
+ss -lnt | grep ':8006'
+pveum user list
+pveum acl list
+pveum role list
+```
+
+NODE: 192.168.10.4, PVE 9.1-4/alt1, службы active/enabled. Отсутствие corosync.conf объясняется автономным режимом; создавать кластер для мониторинга не нужно.
+
+![node-proxmox-api-before](images/module-B/14/node-proxmox-api-before.png)
+
+![node-proxmox-permissions-before](images/module-B/14/node-proxmox-permissions-before.png)
+
+![node-proxmox-roles-before](images/module-B/14/node-proxmox-roles-before.png)
+
+На COD-SRV проверить DNS, ICMP и HTTPS:
+
+```bash
+getent hosts node.cod.ssa.prof
+ping -c 4 node.cod.ssa.prof
+curl --cacert /etc/openssl/CA/certs/ca.crt -sS -o /dev/null \
+  -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' \
+  https://node.cod.ssa.prof:8006/api2/json/version
+```
+
+HTTP 401 без токена ожидаем; TLS verify 0 подтверждает доверие при явном указании CA.
+
+![cod-srv-proxmox-api-connectivity](images/module-B/14/cod-srv-proxmox-api-connectivity.png)
+
+### 21.19. Учётная запись и API-токен с правами чтения
+
+На NODE:
+
+```bash
+pveum user add zabbix@pve -comment "Zabbix monitoring"
+pveum acl modify / -user zabbix@pve -role PVEAuditor -propagate 1
+pveum user list
+pveum user permissions zabbix@pve
+```
+
+![node-proxmox-zabbix-user-permissions](images/module-B/14/node-proxmox-zabbix-user-permissions.png)
+
+![node-proxmox-zabbix-user-permissions-part2](images/module-B/14/node-proxmox-zabbix-user-permissions-part2.png)
+
+![node-proxmox-zabbix-user-permissions-part3](images/module-B/14/node-proxmox-zabbix-user-permissions-part3.png)
+
+**ВНИМАНИЕ: перед созданием токена подготовить защищённое место для сохранения секрета (менеджер паролей). Секрет показывается только один раз при создании. Сохранить его немедленно вместе с идентификатором zabbix@pve!monitoring. Не помещать секрет в GitHub, скриншоты, историю команд или открытые файлы. При утрате потребуется перевыпустить токен и обновить макрос Zabbix.**
+
+```bash
+pveum user token add zabbix@pve monitoring -privsep 1
+```
+
+После сохранения секрета назначить права отдельно токену:
+
+```bash
+pveum acl modify / -token 'zabbix@pve!monitoring' -role PVEAuditor -propagate 1
+pveum user token list zabbix@pve
+pveum acl list
+pveum user token permissions zabbix@pve monitoring
+```
+
+PVEAuditor обеспечивает чтение без полномочий управления ВМ. При privsep=1 эффективные права токена ограничены правами пользователя и токена.
+
+![node-proxmox-zabbix-token-permissions](images/module-B/14/node-proxmox-zabbix-token-permissions.png)
+
+![node-proxmox-zabbix-token-permissions-part2](images/module-B/14/node-proxmox-zabbix-token-permissions-part2.png)
+
+### 21.20. Проверка авторизации API
+
+На COD-SRV выполнить ввод секрета отдельной командой, не вставлять следующий блок до завершения read:
+
+```bash
+unset PVE_TOKEN
+read -rsp 'Proxmox API token secret: ' PVE_TOKEN
+```
+
+Ввести только секрет UUID и нажать Enter.
+
+```bash
+echo
+echo "Token length: ${#PVE_TOKEN}"
+if [[ "$PVE_TOKEN" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+  echo "Token format: OK"
+else
+  echo "Token format: ERROR"
+fi
+```
+
+На стенде первоначально введены 4 символа вместо 36; это вызвало HTTP 401. Также Bash интерпретировал !monitoring в двойных кавычках как обращение к истории (event not found). Использовать одинарные кавычки вокруг постоянной части заголовка; можно дополнительно отключить history expansion командой set +H. При неправильном формате повторить ввод.
+
+![cod-srv-proxmox-api-token-format-error](images/module-B/14/cod-srv-proxmox-api-token-format-error.png)
+
+```bash
+for ENDPOINT in version nodes cluster/resources; do
+  echo "===== $ENDPOINT ====="
+  curl --cacert /etc/openssl/CA/certs/ca.crt -sS \
+    -H 'Authorization: PVEAPIToken=zabbix@pve!monitoring='"$PVE_TOKEN" \
+    -w '\nHTTP %{http_code}; TLS verify %{ssl_verify_result}\n' \
+    "https://node.cod.ssa.prof:8006/api2/json/$ENDPOINT"
+  echo
+done
+unset PVE_TOKEN
+```
+
+Все три запроса вернули HTTP 200 и TLS verify 0, узел online, получены сведения о хранилищах iscsi, iscsi-lvm, local, local-lvm.
+
+![cod-srv-proxmox-api-auth-success](images/module-B/14/cod-srv-proxmox-api-auth-success.png)
+
+### 21.21. Подключение шаблона и макросов
+
+На COD-ADMIN открыть Data collection → Hosts → NODE. Добавить шаблон Proxmox VE by HTTP, сохранив Linux by Zabbix agent и группу Hypervisors. Нажать Update, затем открыть NODE → Macros → Inherited and host macros. Переопределить:
+
+| Макрос | Значение |
+|---|---|
+| `{$PVE.TOKEN.ID}` | zabbix@pve!monitoring |
+| `{$PVE.TOKEN.SECRET}` | сохранённый секрет (тип Secret text) |
+| `{$PVE.URL.HOST}` | node.cod.ssa.prof |
+| `{$PVE.URL.PORT}` | 8006 (наследуемое значение) |
+
+Нажать Update. Не менять существующий агент и его интерфейс.
+
+![node-zabbix-proxmox-template](images/module-B/14/node-zabbix-proxmox-template.png)
+
+![node-zabbix-proxmox-macros](images/module-B/14/node-zabbix-proxmox-macros.png)
+
+![node-zabbix-proxmox-host-updated](images/module-B/14/node-zabbix-proxmox-host-updated.png)
+
+![node-zabbix-proxmox-latest-data](images/module-B/14/node-zabbix-proxmox-latest-data.png)
+
+### 21.22. Устранение ошибки доверия TLS на COD-SRV
+
+В журнале первоначально зафиксирован Bad hostname (<SET PVE HOST> до настройки макроса), затем certificate signer not trusted. Статус правил обнаружения сам по себе не доказывает получение данных.
+
+```bash
+tail -n 50 /var/log/zabbix/zabbix_server.log
+grep -Ei 'proxmox|certificate|401|403' /var/log/zabbix/zabbix_server.log | tail -n 30
+openssl verify -CAfile /usr/share/ca-certificates/ca-bundle.crt /etc/openssl/CA/certs/ca.crt
+ls -ld /etc/pki/ca-trust/source/anchors/
+command -v update-ca-trust
+runuser -u zabbix -- curl -sS -o /dev/null \
+  -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' \
+  https://node.cod.ssa.prof:8006/api2/json/version
+```
+
+![cod-srv-zabbix-proxmox-log-check](images/module-B/14/cod-srv-zabbix-proxmox-log-check.png)
+
+![cod-srv-zabbix-proxmox-api-errors](images/module-B/14/cod-srv-zabbix-proxmox-api-errors.png)
+
+![cod-srv-proxmox-system-ca-check](images/module-B/14/cod-srv-proxmox-system-ca-check.png)
+
+![cod-srv-proxmox-zabbix-ca-check](images/module-B/14/cod-srv-proxmox-zabbix-ca-check.png)
+
+Добавить собственный корневой сертификат ЦОД из ранее настроенного УЦ в системное доверие. Не отключать проверку TLS и не копировать закрытый ключ.
+
+```bash
+install -o root -g root -m 644 /etc/openssl/CA/certs/ca.crt \
+  /etc/pki/ca-trust/source/anchors/cod-ca.crt
+update-ca-trust extract
+ls -l /etc/pki/ca-trust/source/anchors/cod-ca.crt
+openssl verify -CAfile /usr/share/ca-certificates/ca-bundle.crt /etc/openssl/CA/certs/ca.crt
+curl -sS -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' \
+  https://node.cod.ssa.prof:8006/api2/json/version
+runuser -u zabbix -- curl -sS -o /dev/null \
+  -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' \
+  https://node.cod.ssa.prof:8006/api2/json/version
+systemctl restart zabbix_pgsql
+systemctl is-active zabbix_pgsql
+systemctl is-enabled zabbix_pgsql
+tail -n 25 /var/log/zabbix/zabbix_server.log
+```
+
+Ожидается OK от openssl, HTTP 401 и TLS verify 0 от обоих curl без токена. Служба active/enabled. В журнале до перезапуска также встречался Broken pipe; после запуска видны рабочие процессы и медленные SQL-запросы, которые сами по себе не означают ошибку API.
+
+![cod-srv-zabbix-log-after-ca-fix](images/module-B/14/cod-srv-zabbix-log-after-ca-fix.png)
+
+![cod-srv-proxmox-api-log-after-ca-fix](images/module-B/14/cod-srv-proxmox-api-log-after-ca-fix.png)
+
+### 21.23. Проверка обнаружения и фактических метрик
+
+Data collection → Hosts → NODE → Discovery: проверить пять правил Proxmox (Cluster, LXC, Node, QEMU, Storage). Все Enabled. В Items проверить API service status (proxmox.api.available), Get cluster resources (proxmox.cluster.resources) и Get cluster status (proxmox.cluster.status). Последние два — мастер-элементы HTTP agent с интервалом 5m и без хранения истории; при необходимости выбрать их и Execute now.
+
+![cod-srv-proxmox-discovery-rules](images/module-B/14/cod-srv-proxmox-discovery-rules.png)
+
+![cod-srv-proxmox-api-items](images/module-B/14/cod-srv-proxmox-api-items.png)
+
+![cod-srv-proxmox-api-master-items](images/module-B/14/cod-srv-proxmox-api-master-items.png)
+
+Monitoring → Latest data → NODE. Не фильтровать Name по слову Proxmox: имена элементов не обязаны содержать название шаблона, поэтому такой фильтр дал No data found. Очистить Name, нажать Apply. Видно 144 элемента, 132 Normal и 12 Not supported, обнаружены node и четыре хранилища.
+
+![cod-srv-proxmox-latest-data-filter-empty](images/module-B/14/cod-srv-proxmox-latest-data-filter-empty.png)
+
+![cod-srv-proxmox-discovered-metrics](images/module-B/14/cod-srv-proxmox-discovered-metrics.png)
+
+В Name ввести API service status и Apply. Last value = OK (200) подтверждает успешную работу API непосредственно из Zabbix. Время последней проверки на снимке 12m 10s; это сохранённое значение.
+
+![cod-srv-proxmox-api-service-status](images/module-B/14/cod-srv-proxmox-api-service-status.png)
+
+12 неподдерживаемых элементов на снимке относятся к Linux by Zabbix agent (скорость интерфейсов bond0/ens18/vmbr0 и статистика ram), а не к Proxmox API. Не отключать их без отдельного анализа причин.
+
+![cod-srv-node-unsupported-items](images/module-B/14/cod-srv-node-unsupported-items.png)
+
+Очистить Name, Apply, в подфильтре TAG VALUES → name выбрать iscsi-lvm. Получены четыре фактических значения: content=rootdir,images; общий объём 19.98 GB; plugin type=lvm; использовано 0 B.
+
+![cod-srv-proxmox-storage-metrics](images/module-B/14/cod-srv-proxmox-storage-metrics.png)
+
+Мониторинг NODE через API и обнаружение хранилищ подтверждены. Мониторинг отдельных ВМ пока не подтверждён: в ответе cluster/resources на момент проверки нет QEMU/LXC. Не считать задание 14 целиком завершённым: остаётся COD-GW через SNMP, итоговая проверка требований задания.
