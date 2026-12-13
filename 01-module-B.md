@@ -7191,13 +7191,13 @@ systemctl is-active postgresql nginx pgadmin4
 systemctl is-enabled postgresql nginx pgadmin4
 ss -lntp | grep -E ':(5050|8765|5432)[[:space:]]'
 pg_isready
-systemctl is-active named kea-dhcp4 kea-dhcp-ddns chronyd sshd
+systemctl is-active bind kea-dhcp4 kea-dhcp-ddns chronyd sshd
 chronyc sources -n
 free -h
 df -h /
 ```
 
-Через две минуты после загрузки named ещё inactive, порт 8765 ещё не слушался. Позже DNS и pgAdmin4 стали доступны; пользователь подтвердил, что требовалось дождаться загрузки. Дополнительная проверка named после восстановления отдельно не зафиксирована. Конфигурацию DNS не изменяли.
+Через две минуты после загрузки named ещё inactive, порт 8765 ещё не слушался. Позже DNS и pgAdmin4 стали доступны; пользователь подтвердил, что требовалось дождаться загрузки. Дополнительная проверка DNS после восстановления зафиксирована позднее при диагностике задания 14; служба ALT называется bind. Конфигурацию DNS не изменяли.
 
 ![cod-srv-postgresql-after-reboot](images/module-B/13/cod-srv-postgresql-after-reboot.png)
 
@@ -7219,4 +7219,665 @@ current_setting('server_version') AS version;
 
 ![cod-admin-pgadmin-final-check](images/module-B/13/cod-admin-pgadmin-final-check.png)
 
-Изображения: images/module-B/13/. Архив из 68 PNG подготовлен для ручной загрузки в репозиторий; до загрузки изображения в GitHub не отображаются.
+Изображения: images/module-B/13/. Все 68 PNG загружены и ссылки проверены.
+
+## Этап 21. Zabbix — система мониторинга (задание 14)
+
+Задание выполняется по оригинальному конкурсному заданию. Пароли не выдумывать и не публиковать в скриншотах. Текущий статус: сервер и Linux-агенты работают, группы, Proxmox и SNMP требуют завершения.
+
+### 21.1. Исходная диагностика COD-SRV и установка пакетов
+
+Все команды сервера выполнять от root без sudo. На COD-SRV используется ALT Server 11, PostgreSQL 18.7, NGINX и действующий сертификат COD-SRV из задания 13. Не переинициализировать PostgreSQL.
+
+```bash
+hostname -f
+cat /etc/os-release
+ip -br a
+free -h
+df -h /
+rpm -qa | grep -Ei 'zabbix|php|snmp|postgresql|nginx'
+systemctl is-active postgresql nginx pgadmin4
+apt-cache policy zabbix-server-pgsql zabbix-phpfrontend-php8.3 zabbix-phpfrontend-nginx-php8.3-fpm-fcgi php8.3-pgsql
+apt-get install -y zabbix-server-pgsql zabbix-common-database-pgsql zabbix-phpfrontend-php8.3 zabbix-phpfrontend-nginx-php8.3-fpm-fcgi php8.3-pgsql
+rpm -q zabbix-server-pgsql zabbix-common-database-pgsql zabbix-phpfrontend-php8.3 zabbix-phpfrontend-nginx php8.3-fpm-fcgi php8.3-pgsql
+rpm -ql zabbix-server-pgsql | grep -E '/(sbin|bin)/'
+systemctl cat zabbix_pgsql
+/usr/sbin/zabbix_pgsql -V
+rpm -ql zabbix-common-database-pgsql
+systemctl list-unit-files | grep -Ei 'zabbix|php.*fpm|nginx'
+```
+
+Версия 7.0.32. В ALT исполняемый файл называется zabbix_pgsql, а не zabbix_server; файл /etc/sysconfig/zabbix_server не является командой. Служба zabbix_pgsql.service.
+
+![cod-srv-zabbix-environment](images/module-B/14/cod-srv-zabbix-environment.png)
+
+![cod-srv-zabbix-packages-before](images/module-B/14/cod-srv-zabbix-packages-before.png)
+
+![cod-srv-zabbix-services-before](images/module-B/14/cod-srv-zabbix-services-before.png)
+
+![cod-srv-zabbix-php-package-search](images/module-B/14/cod-srv-zabbix-php-package-search.png)
+
+![cod-srv-zabbix-package-policy](images/module-B/14/cod-srv-zabbix-package-policy.png)
+
+![cod-srv-zabbix-install-preflight](images/module-B/14/cod-srv-zabbix-install-preflight.png)
+
+![cod-srv-zabbix-package-download](images/module-B/14/cod-srv-zabbix-package-download.png)
+
+![cod-srv-zabbix-package-download-detail](images/module-B/14/cod-srv-zabbix-package-download-detail.png)
+
+![cod-srv-zabbix-install](images/module-B/14/cod-srv-zabbix-install.png)
+
+![cod-srv-zabbix-package-check](images/module-B/14/cod-srv-zabbix-package-check.png)
+
+![cod-srv-zabbix-sql-package-files](images/module-B/14/cod-srv-zabbix-sql-package-files.png)
+
+![cod-srv-zabbix-service-files](images/module-B/14/cod-srv-zabbix-service-files.png)
+
+![cod-srv-zabbix-frontend-package-files](images/module-B/14/cod-srv-zabbix-frontend-package-files.png)
+
+![cod-srv-zabbix-nginx-before](images/module-B/14/cod-srv-zabbix-nginx-before.png)
+
+![cod-srv-zabbix-server-unit](images/module-B/14/cod-srv-zabbix-server-unit.png)
+
+### 21.2. Настройка fping
+
+```bash
+control fping netadmin
+control fping
+ls -l "$(command -v fping)"
+id zabbix
+runuser -u zabbix -- fping -c 3 127.0.0.1
+```
+
+Пользователь zabbix входит в netadmin, получены 3 ответа.
+
+![cod-srv-zabbix-fping-permissions](images/module-B/14/cod-srv-zabbix-fping-permissions.png)
+
+![cod-srv-zabbix-fping-test](images/module-B/14/cod-srv-zabbix-fping-test.png)
+
+### 21.3. Создание роли и базы PostgreSQL (14.2.1)
+
+Подключиться как superadmin. Пароль брать из задания 13. При ошибке authentication failed проверить ввод, не менять pg_hba.conf.
+
+```bash
+psql -h 127.0.0.1 -p 5432 -U superadmin -d postgres -W
+```
+
+```sql
+CREATE ROLE zabbix_user WITH LOGIN;
+\password zabbix_user
+SELECT rolname, rolsuper, rolcanlogin FROM pg_roles WHERE rolname='zabbix_user';
+CREATE DATABASE zabbix WITH OWNER=zabbix_user ENCODING='UTF8' TEMPLATE=template0;
+SELECT datname, pg_get_userbyid(datdba) AS owner, pg_encoding_to_char(encoding) AS encoding FROM pg_database WHERE datname='zabbix';
+\q
+```
+
+Пароль zabbix_user — строго по 14.2.1.3, вводится интерактивно. Проверить подключение и право CREATE в public.
+
+```bash
+psql -h 127.0.0.1 -p 5432 -U zabbix_user -d zabbix -W
+```
+
+```sql
+SELECT current_user,current_database(),current_setting('is_superuser'),current_setting('server_version');
+SELECT has_schema_privilege(current_user,'public','CREATE') AS can_create;
+\dt
+\q
+```
+
+![cod-srv-zabbix-db-login-error](images/module-B/14/cod-srv-zabbix-db-login-error.png)
+
+![cod-srv-zabbix-db-role-create](images/module-B/14/cod-srv-zabbix-db-role-create.png)
+
+![cod-srv-zabbix-db-create](images/module-B/14/cod-srv-zabbix-db-create.png)
+
+![cod-srv-zabbix-db-user-check](images/module-B/14/cod-srv-zabbix-db-user-check.png)
+
+### 21.4. Импорт базы данных
+
+```bash
+SQLDIR=/usr/share/doc/zabbix-common-database-pgsql-7.0.32
+ls -lh "$SQLDIR"/{schema,images,data}.sql
+psql -h 127.0.0.1 -p 5432 -U zabbix_user -d zabbix -W \
+-v ON_ERROR_STOP=1 --single-transaction \
+-f "$SQLDIR/schema.sql" -f "$SQLDIR/images.sql" -f "$SQLDIR/data.sql" \
+> /root/zabbix-db-import.log 2>&1
+echo "Import exit code: $?"
+tail -n 25 /root/zabbix-db-import.log
+psql -h 127.0.0.1 -p 5432 -U zabbix_user -d zabbix -W -P pager=off \
+-c 'SELECT * FROM dbversion;' \
+-c "SELECT count(*) AS tables FROM pg_tables WHERE schemaname='public';" \
+-c 'SELECT count(*) AS users FROM users;' \
+-c 'SELECT count(*) AS hosts FROM hosts;' \
+-c "SELECT pg_size_pretty(pg_database_size('zabbix'));"
+```
+
+Импорт 0, 203 таблицы, 2 пользователя, 408 записей hosts (включая шаблоны), размер 65 MB. В SQL-файле присутствует собственный COMMIT, поэтому предупреждение о завершённой транзакции не означает сбой; не повторять импорт в заполненную базу.
+
+![cod-srv-zabbix-sql-files-check](images/module-B/14/cod-srv-zabbix-sql-files-check.png)
+
+![cod-srv-zabbix-db-import](images/module-B/14/cod-srv-zabbix-db-import.png)
+
+![cod-srv-zabbix-db-import-check](images/module-B/14/cod-srv-zabbix-db-import-check.png)
+
+### 21.5. Настройка и запуск сервера
+
+```bash
+BACKUP=/root/zabbix-backup-$(date +%F-%H%M%S)
+mkdir -m 700 "$BACKUP"
+cp -a --parents /etc/zabbix /etc/fpm8.3 /etc/php/8.3 /etc/nginx "$BACKUP/"
+nano /etc/zabbix/zabbix_server.conf
+```
+
+В файле оставить по одному активному параметру DBHost=127.0.0.1, DBPort=5432, DBName=zabbix, DBUser=zabbix_user, DBPassword (пароль из задания), FpingLocation=/usr/sbin/fping. Сохранить штатные LogFile, Timeout и EnableGlobalScripts=0.
+
+```bash
+chown root:zabbix /etc/zabbix/zabbix_server.conf
+chmod 640 /etc/zabbix/zabbix_server.conf
+grep -Ev '^#|^[[:space:]]*$' /etc/zabbix/zabbix_server.conf | sed -E 's/^DBPassword=.*/DBPassword=[HIDDEN]/'
+/usr/sbin/zabbix_pgsql -V
+systemctl enable --now zabbix_pgsql
+systemctl status zabbix_pgsql --no-pager -l
+tail -n 40 /var/log/zabbix/zabbix_server.log
+ss -lnt | grep ':10051'
+```
+
+Сервер запущен. Предупреждения об отсутствующих MIB и необязательных процессах не блокируют запуск. Ошибка локального агента будет устранена ниже.
+
+![cod-srv-zabbix-server-config-before](images/module-B/14/cod-srv-zabbix-server-config-before.png)
+
+![cod-srv-zabbix-config-backup](images/module-B/14/cod-srv-zabbix-config-backup.png)
+
+![cod-srv-zabbix-server-config-after](images/module-B/14/cod-srv-zabbix-server-config-after.png)
+
+![cod-srv-zabbix-server-version](images/module-B/14/cod-srv-zabbix-server-version.png)
+
+![cod-srv-zabbix-server-service-start](images/module-B/14/cod-srv-zabbix-server-service-start.png)
+
+![cod-srv-zabbix-server-service-start-detail](images/module-B/14/cod-srv-zabbix-server-service-start-detail.png)
+
+![cod-srv-zabbix-server-log](images/module-B/14/cod-srv-zabbix-server-log.png)
+
+![cod-srv-zabbix-server-port-check](images/module-B/14/cod-srv-zabbix-server-port-check.png)
+
+### 21.6. PHP-FPM
+
+В /etc/php/8.3/fpm-fcgi/php.ini установить memory_limit=128M, post_max_size=16M, upload_max_filesize=8M, max_execution_time=300, max_input_time=300, date.timezone=Europe/Moscow. В пуле www оставить штатные user=_php_fpm, group=_webserver, сокет /var/run/php8.3-fpm/php8.3-fpm.sock и режим 0660.
+
+```bash
+nano /etc/php/8.3/fpm-fcgi/php.ini
+systemctl enable --now php8.3-fpm
+systemctl status php8.3-fpm --no-pager -l
+ls -lah /var/run/php8.3-fpm/
+id _nginx
+runuser -u _nginx -- test -w /var/run/php8.3-fpm/php8.3-fpm.sock && echo "PHP-FPM socket access: OK"
+```
+
+![cod-srv-zabbix-php-pool-before](images/module-B/14/cod-srv-zabbix-php-pool-before.png)
+
+![cod-srv-zabbix-php-config](images/module-B/14/cod-srv-zabbix-php-config.png)
+
+![cod-srv-zabbix-php-fpm-start](images/module-B/14/cod-srv-zabbix-php-fpm-start.png)
+
+![cod-srv-zabbix-php-socket-check](images/module-B/14/cod-srv-zabbix-php-socket-check.png)
+
+![cod-srv-zabbix-cert-socket-check](images/module-B/14/cod-srv-zabbix-cert-socket-check.png)
+
+### 21.7. NGINX и доверенный HTTPS (14.2.2, 14.3, 14.3.3)
+
+Использовать существующий сертификат задания 13. Не менять сайт pgAdmin4. Скопировать штатный шаблон Zabbix и заменить только необходимые директивы; остальные location и fastcgi сохранить.
+
+```bash
+CONF=/etc/nginx/sites-available.d/zabbix.conf
+cp -a /etc/zabbix/zabbix_nginx.conf "$CONF"
+sed -i -E \
+-e 's/^[[:space:]#]*listen[[:space:]]+8080;/    listen 8080 ssl;/' \
+-e 's/^[[:space:]#]*server_name[[:space:]]+example.com;/    server_name cod-srv.cod.ssa.prof;/' \
+-e 's|unix:/run/php-fpm.sock|unix:/var/run/php8.3-fpm/php8.3-fpm.sock|' "$CONF"
+nano "$CONF"
+```
+
+Добавить в server после listen:
+
+```nginx
+ssl_certificate /etc/nginx/ssl/cod-srv.crt;
+ssl_certificate_key /etc/nginx/ssl/cod-srv.key;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_session_timeout 5m;
+error_page 497 =301 https://cod-srv.cod.ssa.prof:8080$request_uri;
+client_max_body_size 16m;
+```
+
+В PHP location после include fastcgi_params добавить fastcgi_param HTTPS on; если такой параметр уже задан в include, не дублировать. Затем:
+
+```bash
+ln -s /etc/nginx/sites-available.d/zabbix.conf /etc/nginx/sites-enabled.d/zabbix.conf
+nginx -t && systemctl reload nginx
+systemctl is-active postgresql nginx pgadmin4 zabbix_pgsql php8.3-fpm
+ss -lnt | grep -E ':(5050|5432|8080|8765|10051)[[:space:]]'
+curl -I http://cod-srv.cod.ssa.prof:8080/
+for PORT in 5050 8080; do
+curl --cacert /etc/openssl/CA/certs/ca.crt -sS -L --max-time 60 -o /dev/null -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' "https://cod-srv.cod.ssa.prof:$PORT/"
+done
+```
+
+С COD-ADMIN повторить curl без --cacert, используя установленное доверие. Получены 301, 200 и TLS verify 0; оба сайта работают.
+
+![cod-srv-zabbix-nginx-template-01](images/module-B/14/cod-srv-zabbix-nginx-template-01.png)
+
+![cod-srv-zabbix-nginx-template-02](images/module-B/14/cod-srv-zabbix-nginx-template-02.png)
+
+![cod-srv-zabbix-nginx-config-create](images/module-B/14/cod-srv-zabbix-nginx-config-create.png)
+
+![cod-srv-zabbix-nginx-config-check](images/module-B/14/cod-srv-zabbix-nginx-config-check.png)
+
+![cod-srv-zabbix-nginx-final-01](images/module-B/14/cod-srv-zabbix-nginx-final-01.png)
+
+![cod-srv-zabbix-nginx-final-02](images/module-B/14/cod-srv-zabbix-nginx-final-02.png)
+
+![cod-srv-zabbix-nginx-enable](images/module-B/14/cod-srv-zabbix-nginx-enable.png)
+
+![cod-srv-zabbix-services-ports-check](images/module-B/14/cod-srv-zabbix-services-ports-check.png)
+
+![cod-srv-zabbix-https-check](images/module-B/14/cod-srv-zabbix-https-check.png)
+
+![cod-srv-zabbix-pgadmin-https-check](images/module-B/14/cod-srv-zabbix-pgadmin-https-check.png)
+
+![cod-admin-zabbix-https-check](images/module-B/14/cod-admin-zabbix-https-check.png)
+
+![cod-admin-zabbix-setup-welcome](images/module-B/14/cod-admin-zabbix-setup-welcome.png)
+
+![cod-admin-zabbix-browser-certificate](images/module-B/14/cod-admin-zabbix-browser-certificate.png)
+
+### 21.8. Мастер установки
+
+На COD-ADMIN открыть https://cod-srv.cod.ssa.prof:8080/. Next step; проверить prerequisites. PostgreSQL, host localhost, port 5432, database zabbix, schema public, user zabbix_user, пароль из 14.2.1.3; Plain text, Database TLS выключен (локальный TCP). Server name COD-SRV, Default time zone System (Europe/Moscow), Blue. Проверить summary. Мастер не смог записать файл из-за прав каталога, поэтому скачать zabbix.conf.php вручную. Не открывать каталог на запись всем.
+
+![cod-admin-zabbix-setup-prerequisites](images/module-B/14/cod-admin-zabbix-setup-prerequisites.png)
+
+![cod-admin-zabbix-setup-db](images/module-B/14/cod-admin-zabbix-setup-db.png)
+
+![cod-admin-zabbix-setup-settings](images/module-B/14/cod-admin-zabbix-setup-settings.png)
+
+![cod-admin-zabbix-setup-summary](images/module-B/14/cod-admin-zabbix-setup-summary.png)
+
+![cod-admin-zabbix-setup-write-error](images/module-B/14/cod-admin-zabbix-setup-write-error.png)
+
+### 21.9. Установка файла frontend и исправление прав
+
+На COD-ADMIN под user:
+
+```bash
+chmod 600 "$HOME/Downloads/zabbix.conf.php"
+scp "$HOME/Downloads/zabbix.conf.php" master@cod-srv.cod.ssa.prof:/home/master/
+```
+
+На COD-SRV от root. Первоначальный root:_php_fpm 0640 не работал, поскольку PHP-FPM использует эффективную группу _webserver. Проверенный на стенде вариант:
+
+```bash
+CONF=/var/www/webapps/zabbix/ui/conf/zabbix.conf.php
+install -o _php_fpm -g root -m 400 /home/master/zabbix.conf.php "$CONF"
+ls -l "$CONF"
+runuser -u _php_fpm -g _webserver -- test -r "$CONF" && echo "PHP-FPM config read: OK"
+runuser -u _php_fpm -g _webserver -- test ! -w "$CONF" && echo "PHP-FPM config write protection: OK"
+systemctl restart php8.3-fpm
+systemctl is-active php8.3-fpm
+nginx -t
+```
+
+Режим 0400 не даёт обычной записи, однако владелец _php_fpm технически может менять режим файла. Более строгий вариант root:_webserver 0640 потребует отдельной проверки и даст чтение всей группе; не выдавать его за проверенное решение. Открыть страницу входа. Удалить временные копии только после успешной проверки.
+
+```bash
+rm -f /home/master/zabbix.conf.php
+test ! -e /home/master/zabbix.conf.php && echo "Temporary configuration removed: OK"
+```
+
+На COD-ADMIN:
+
+```bash
+rm -f "$HOME/Downloads/zabbix.conf.php"
+test ! -e "$HOME/Downloads/zabbix.conf.php" && echo "Downloaded configuration removed: OK"
+```
+
+![cod-admin-zabbix-config-transfer](images/module-B/14/cod-admin-zabbix-config-transfer.png)
+
+![cod-srv-zabbix-frontend-config-path](images/module-B/14/cod-srv-zabbix-frontend-config-path.png)
+
+![cod-srv-zabbix-frontend-config-install](images/module-B/14/cod-srv-zabbix-frontend-config-install.png)
+
+![cod-srv-zabbix-frontend-config-check](images/module-B/14/cod-srv-zabbix-frontend-config-check.png)
+
+![cod-admin-zabbix-config-permission-error](images/module-B/14/cod-admin-zabbix-config-permission-error.png)
+
+![cod-srv-zabbix-php-fpm-process-identity](images/module-B/14/cod-srv-zabbix-php-fpm-process-identity.png)
+
+![cod-srv-zabbix-frontend-config-permissions-fixed](images/module-B/14/cod-srv-zabbix-frontend-config-permissions-fixed.png)
+
+![cod-srv-zabbix-php-fpm-restart](images/module-B/14/cod-srv-zabbix-php-fpm-restart.png)
+
+![cod-admin-zabbix-login-page](images/module-B/14/cod-admin-zabbix-login-page.png)
+
+![cod-srv-zabbix-frontend-config-cleanup](images/module-B/14/cod-srv-zabbix-frontend-config-cleanup.png)
+
+![cod-admin-zabbix-config-cleanup](images/module-B/14/cod-admin-zabbix-config-cleanup.png)
+
+### 21.10. Пароль Admin и контроль служб
+
+Войти Admin с начальным паролем zabbix. User settings → Profile → Change password. Новый пароль строго по 14.3.1. При отказе из-за common/context-specific password открыть Users → Authentication, временно снять Avoid easy-to-guess passwords, сохранить; повторить смену пароля. Сессия завершается после изменения, войти заново. Пользователь подтвердил успешный вход с изменённым паролем, отдельный скрин входа не предоставлен. Восстановить Avoid easy-to-guess passwords; оставить 8 символов и требования букв обоих регистров, цифры и спецсимвола. Не отключать политику постоянно.
+
+```bash
+for SERVICE in postgresql nginx pgadmin4 zabbix_pgsql php8.3-fpm; do
+echo "===== $SERVICE ====="
+systemctl is-active "$SERVICE"
+systemctl is-enabled "$SERVICE"
+done
+ss -lnt | grep -E ':(5050|5432|8080|8765|10051)[[:space:]]'
+free -h
+df -h /
+tail -n 25 /var/log/zabbix/zabbix_server.log
+```
+
+![cod-admin-zabbix-dashboard-before](images/module-B/14/cod-admin-zabbix-dashboard-before.png)
+
+![cod-admin-zabbix-admin-profile](images/module-B/14/cod-admin-zabbix-admin-profile.png)
+
+![cod-admin-zabbix-password-policy-error](images/module-B/14/cod-admin-zabbix-password-policy-error.png)
+
+![cod-admin-zabbix-password-policy-after](images/module-B/14/cod-admin-zabbix-password-policy-after.png)
+
+![cod-admin-zabbix-password-session-expired](images/module-B/14/cod-admin-zabbix-password-session-expired.png)
+
+![cod-admin-zabbix-password-policy-restored](images/module-B/14/cod-admin-zabbix-password-policy-restored.png)
+
+![cod-srv-zabbix-frontend-functional-check](images/module-B/14/cod-srv-zabbix-frontend-functional-check.png)
+
+![cod-srv-zabbix-snmp-packages-check](images/module-B/14/cod-srv-zabbix-snmp-packages-check.png)
+
+![cod-srv-zabbix-agent-packages-check](images/module-B/14/cod-srv-zabbix-agent-packages-check.png)
+
+![cod-srv-zabbix-final-logs-check](images/module-B/14/cod-srv-zabbix-final-logs-check.png)
+
+### 21.11. Локальный агент COD-SRV
+
+```bash
+apt-get install -y zabbix-agent net-snmp-clients net-snmp-utils snmp-mibs-std
+rpm -q zabbix-agent net-snmp-clients net-snmp-utils snmp-mibs-std
+CONF=/etc/zabbix/zabbix_agentd.conf
+cp -a "$CONF" "$CONF.bak-$(date +%F-%H%M%S)"
+sed -i -E '/^[[:space:]]*ListenIP=/d' "$CONF"
+echo 'ListenIP=127.0.0.1' >> "$CONF"
+systemctl enable --now zabbix_agentd
+systemctl status zabbix_agentd --no-pager -l
+ss -lnt | grep ':10050'
+zabbix_get -s 127.0.0.1 -p 10050 -k agent.ping
+```
+
+Server и ServerActive = 127.0.0.1, Hostname=cod-srv.cod.ssa.prof. В Data collection → Hosts изменить существующий Zabbix server: Host name cod-srv.cod.ssa.prof, Visible name COD-SRV, интерфейс 127.0.0.1:10050, шаблоны Linux by Zabbix agent и Zabbix server health сохранить. Проверить зелёный ZBX и Latest data. COD-SRV — дополнительный локальный мониторинг, не один из четырёх обязательных узлов 14.4.1.
+
+![cod-srv-zabbix-monitoring-tools-install](images/module-B/14/cod-srv-zabbix-monitoring-tools-install.png)
+
+![cod-srv-zabbix-monitoring-tools-check](images/module-B/14/cod-srv-zabbix-monitoring-tools-check.png)
+
+![cod-srv-zabbix-agent-files-check](images/module-B/14/cod-srv-zabbix-agent-files-check.png)
+
+![cod-srv-zabbix-agent-config-before](images/module-B/14/cod-srv-zabbix-agent-config-before.png)
+
+![cod-srv-zabbix-monitoring-targets-dns-check](images/module-B/14/cod-srv-zabbix-monitoring-targets-dns-check.png)
+
+![cod-srv-zabbix-monitoring-targets-network-check](images/module-B/14/cod-srv-zabbix-monitoring-targets-network-check.png)
+
+![cod-srv-zabbix-agent-config-after](images/module-B/14/cod-srv-zabbix-agent-config-after.png)
+
+![cod-srv-zabbix-agent-service-start](images/module-B/14/cod-srv-zabbix-agent-service-start.png)
+
+![cod-srv-zabbix-agent-port-check](images/module-B/14/cod-srv-zabbix-agent-port-check.png)
+
+![cod-srv-zabbix-agent-metrics-check](images/module-B/14/cod-srv-zabbix-agent-metrics-check.png)
+
+![cod-admin-zabbix-local-host-before](images/module-B/14/cod-admin-zabbix-local-host-before.png)
+
+![cod-admin-zabbix-local-host-config](images/module-B/14/cod-admin-zabbix-local-host-config.png)
+
+![cod-admin-zabbix-local-host-available](images/module-B/14/cod-admin-zabbix-local-host-available.png)
+
+![cod-admin-zabbix-local-host-latest-data](images/module-B/14/cod-admin-zabbix-local-host-latest-data.png)
+
+![cod-srv-zabbix-gateway-discovery](images/module-B/14/cod-srv-zabbix-gateway-discovery.png)
+
+### 21.12. Исправление DNS для мониторинга
+
+На COD-SRV обнаружено отсутствие внутренней A/PTR записи COD-GW. PUB находится в публичной зоне ssa.prof, а не cod.ssa.prof. Внешнее имя cod-gw.ssa.prof указывает на 55.55.55.55, внутреннее cod-gw.cod.ssa.prof — на 192.168.10.1. Для SNMP внутри ЦОД использовать внутреннее имя. BIND и Kea работали, исправляем записи, не расширяя TSIG policy.
+
+```bash
+systemctl status bind --no-pager -l
+named-checkconf
+rndc status
+rndc sync cod.ssa.prof
+rndc sync 10.168.192.in-addr.arpa
+rndc sync 20.168.192.in-addr.arpa
+BACKUP=/root/dns-backup-$(date +%F-%H%M%S)
+mkdir -m 700 "$BACKUP"
+cp -a /etc/bind/zone/dynamic/{cod.ssa.prof,192.168.10.rev,192.168.20.rev} "$BACKUP/"
+rndc freeze cod.ssa.prof
+nano /etc/bind/zone/dynamic/cod.ssa.prof
+```
+
+В контексте $ORIGIN cod.ssa.prof. добавить `cod-gw IN A 192.168.10.1` и увеличить SOA serial (на стенде 2026121401, на другом стенде выбрать значение больше текущего).
+
+```bash
+named-checkzone cod.ssa.prof /etc/bind/zone/dynamic/cod.ssa.prof
+rndc thaw cod.ssa.prof
+rndc freeze 10.168.192.in-addr.arpa
+nano /etc/bind/zone/dynamic/192.168.10.rev
+```
+
+В контексте $ORIGIN 10.168.192.in-addr.arpa. добавить `1 IN PTR cod-gw.cod.ssa.prof.` и увеличить serial. Не удалять существующие записи DHCP/DHCID. Затем:
+
+```bash
+named-checkzone 10.168.192.in-addr.arpa /etc/bind/zone/dynamic/192.168.10.rev
+rndc thaw 10.168.192.in-addr.arpa
+named-checkconf -z
+systemctl restart bind
+systemctl is-active bind kea-dhcp4 kea-dhcp-ddns
+for HOST in cod-gw cod-sw-core cod-srv node srv1 srv2 cod-admin data; do
+FQDN="$HOST.cod.ssa.prof"
+IP=$(dig @127.0.0.1 "$FQDN" A +short)
+echo "$FQDN A: $IP"
+if [ -n "$IP" ]; then dig @127.0.0.1 -x "$IP" +short; fi
+done
+dig @192.168.10.3 pub.ssa.prof A +short
+ping -c 4 pub.ssa.prof
+```
+
+На COD-ADMIN проверить getent hosts cod-gw.cod.ssa.prof, dig A/PTR и ping. После исправления все восемь внутренних имён имеют согласованные A/PTR, PUB разрешается в 212.78.93.2, ping работает. DHCP/DDNS остаются активны.
+
+![cod-srv-bind-service-check](images/module-B/14/cod-srv-bind-service-check.png)
+
+![cod-srv-dns-rndc-status](images/module-B/14/cod-srv-dns-rndc-status.png)
+
+![cod-srv-dns-udp-listen](images/module-B/14/cod-srv-dns-udp-listen.png)
+
+![cod-srv-dns-tcp-listen](images/module-B/14/cod-srv-dns-tcp-listen.png)
+
+![cod-srv-dns-zone-paths](images/module-B/14/cod-srv-dns-zone-paths.png)
+
+![cod-srv-dns-forward-before](images/module-B/14/cod-srv-dns-forward-before.png)
+
+![cod-srv-dns-reverse-before](images/module-B/14/cod-srv-dns-reverse-before.png)
+
+![cod-srv-dns-update-policy](images/module-B/14/cod-srv-dns-update-policy.png)
+
+![cod-srv-dns-kea-check](images/module-B/14/cod-srv-dns-kea-check.png)
+
+![cod-srv-dns-record-search](images/module-B/14/cod-srv-dns-record-search.png)
+
+![cod-srv-dns-targets-before](images/module-B/14/cod-srv-dns-targets-before.png)
+
+![cod-srv-dns-backup](images/module-B/14/cod-srv-dns-backup.png)
+
+![cod-srv-dns-forward-fix](images/module-B/14/cod-srv-dns-forward-fix.png)
+
+![cod-srv-dns-reverse-fix](images/module-B/14/cod-srv-dns-reverse-fix.png)
+
+![cod-srv-dns-reverse-thaw](images/module-B/14/cod-srv-dns-reverse-thaw.png)
+
+![cod-srv-dns-all-records-check](images/module-B/14/cod-srv-dns-all-records-check.png)
+
+![cod-srv-dns-network-check](images/module-B/14/cod-srv-dns-network-check.png)
+
+![cod-admin-dns-gateway-check](images/module-B/14/cod-admin-dns-gateway-check.png)
+
+![cod-srv-dns-zone-status](images/module-B/14/cod-srv-dns-zone-status.png)
+
+![cod-srv-dns-after-restart](images/module-B/14/cod-srv-dns-after-restart.png)
+
+![cod-admin-dns-gateway-ping](images/module-B/14/cod-admin-dns-gateway-ping.png)
+
+![pub-network-address-check](images/module-B/14/pub-network-address-check.png)
+
+![cod-srv-dns-targets-detail](images/module-B/14/cod-srv-dns-targets-detail.png)
+
+![cod-srv-dns-targets-final](images/module-B/14/cod-srv-dns-targets-final.png)
+
+![cod-srv-pub-ping-check](images/module-B/14/cod-srv-pub-ping-check.png)
+
+### 21.13. PUB — установка и конфигурация агента
+
+На PUB (212.78.93.2/24, шлюз 212.78.93.1). DNS имя pub.ssa.prof, системное hostname pub. Работать от root.
+
+```bash
+hostname -f
+ip -br a
+ip route
+cat /etc/resolv.conf
+ping -c 4 192.168.10.3
+getent hosts cod-srv.cod.ssa.prof
+apt-cache policy zabbix-agent
+apt-get install -y zabbix-agent
+rpm -q zabbix-agent
+/usr/sbin/zabbix_agentd -V
+CONF=/etc/zabbix/zabbix_agentd.conf
+cp -a "$CONF" "$CONF.bak-$(date +%F-%H%M%S)"
+sed -i -E '/^[[:space:]]*(Server|ServerActive|Hostname|ListenIP|ListenPort)=/d' "$CONF"
+cat >> "$CONF" <<'EOF'
+
+Server=192.168.10.3
+ServerActive=192.168.10.3
+Hostname=PUB
+ListenIP=212.78.93.2
+ListenPort=10050
+EOF
+grep -Ev '^[[:space:]]*(#|$)' "$CONF"
+systemctl enable --now zabbix_agentd
+systemctl status zabbix_agentd --no-pager -l
+ss -lnt | grep ':10050'
+tail -n 15 /var/log/zabbix/zabbix_agentd.log
+```
+
+На COD-SRV выполнить удалённый опрос (см. 21.16). До регистрации host not found для active checks ожидаемо. В веб-интерфейсе Data collection → Hosts → Create host: Host name PUB, DNS pub.ssa.prof, IP 212.78.93.2, Connect to DNS, port 10050, шаблон Linux by Zabbix agent. На снимках выбрана Linux servers; итоговая обязательная группа Servers ещё должна быть назначена. После Add зелёный ZBX, в логе active check configuration update is working again. В Latest data видно 77 элементов, из них 12 Not supported на момент снимка; не считать все метрики проверенными.
+
+![pub-zabbix-network-before](images/module-B/14/pub-zabbix-network-before.png)
+
+![pub-zabbix-server-connectivity](images/module-B/14/pub-zabbix-server-connectivity.png)
+
+![pub-zabbix-agent-before](images/module-B/14/pub-zabbix-agent-before.png)
+
+![pub-zabbix-agent-install](images/module-B/14/pub-zabbix-agent-install.png)
+
+![pub-zabbix-agent-installed](images/module-B/14/pub-zabbix-agent-installed.png)
+
+![pub-zabbix-agent-config](images/module-B/14/pub-zabbix-agent-config.png)
+
+![pub-zabbix-agent-service-check](images/module-B/14/pub-zabbix-agent-service-check.png)
+
+![pub-zabbix-agent-remote-check](images/module-B/14/pub-zabbix-agent-remote-check.png)
+
+![pub-zabbix-host-create](images/module-B/14/pub-zabbix-host-create.png)
+
+![pub-zabbix-host-available](images/module-B/14/pub-zabbix-host-available.png)
+
+![pub-zabbix-latest-data](images/module-B/14/pub-zabbix-latest-data.png)
+
+![pub-zabbix-agent-final-log](images/module-B/14/pub-zabbix-agent-final-log.png)
+
+### 21.14. DATA — установка и конфигурация агента
+
+На DATA (192.168.20.2/24, шлюз 192.168.20.1) проверить связность и DNS, установить zabbix-agent той же командой, что на PUB. Повторить резервное копирование и удаление пяти активных параметров из 21.13, но добавить следующие значения:
+
+```ini
+Server=192.168.10.3
+ServerActive=192.168.10.3
+Hostname=DATA
+ListenIP=192.168.20.2
+ListenPort=10050
+```
+
+Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить через zabbix_get по data.cod.ssa.prof. Создать DATA в Zabbix: DNS data.cod.ssa.prof, IP 192.168.20.2, Connect to DNS, port 10050, Linux by Zabbix agent. Обязательная группа Servers; пока на снимке Linux servers. Агент отвечает.
+
+![data-zabbix-network-before](images/module-B/14/data-zabbix-network-before.png)
+
+![data-zabbix-server-connectivity](images/module-B/14/data-zabbix-server-connectivity.png)
+
+![data-zabbix-agent-before](images/module-B/14/data-zabbix-agent-before.png)
+
+![data-zabbix-agent-installed](images/module-B/14/data-zabbix-agent-installed.png)
+
+![data-zabbix-agent-config](images/module-B/14/data-zabbix-agent-config.png)
+
+![data-zabbix-agent-service-start](images/module-B/14/data-zabbix-agent-service-start.png)
+
+![data-zabbix-agent-service-check](images/module-B/14/data-zabbix-agent-service-check.png)
+
+![data-zabbix-agent-remote-check](images/module-B/14/data-zabbix-agent-remote-check.png)
+
+![data-zabbix-host-create](images/module-B/14/data-zabbix-host-create.png)
+
+### 21.15. NODE — установка и конфигурация агента
+
+На NODE (192.168.10.4/24 на vmbr0) установить zabbix-agent. При Permission denied чтения конфигурации перейти в root; не изменять права файла ради чтения. Ошибочно скопированные параметры DATA исправлены. Повторить резервное копирование и замену параметров из 21.13:
+
+```ini
+Server=192.168.10.3
+ServerActive=192.168.10.3
+Hostname=NODE
+ListenIP=192.168.10.4
+ListenPort=10050
+```
+
+Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить zabbix_get по node.cod.ssa.prof. Создать NODE в Zabbix: DNS node.cod.ssa.prof, IP 192.168.10.4, Connect to DNS, port 10050, Linux by Zabbix agent. На снимке Linux servers; требуется Hypervisors и дополнительный шаблон Proxmox VE by HTTP с рабочей авторизацией API. Этот дополнительный этап ещё не выполнен.
+
+![node-zabbix-agent-installed](images/module-B/14/node-zabbix-agent-installed.png)
+
+![node-zabbix-agent-before-config](images/module-B/14/node-zabbix-agent-before-config.png)
+
+![node-zabbix-agent-config](images/module-B/14/node-zabbix-agent-config.png)
+
+![node-zabbix-agent-service-start](images/module-B/14/node-zabbix-agent-service-start.png)
+
+![node-zabbix-agent-service-check](images/module-B/14/node-zabbix-agent-service-check.png)
+
+![node-zabbix-agent-remote-check](images/module-B/14/node-zabbix-agent-remote-check.png)
+
+![node-zabbix-host-create](images/module-B/14/node-zabbix-host-create.png)
+
+### 21.16. Проверка Linux-агентов и оставшиеся требования
+
+```bash
+for HOST in 127.0.0.1 pub.ssa.prof data.cod.ssa.prof node.cod.ssa.prof; do
+echo "===== $HOST ====="
+for KEY in agent.ping agent.version system.hostname system.uptime system.cpu.num 'vm.memory.size[total]' 'vfs.fs.size[/,total]'; do
+echo "===== $KEY ====="
+zabbix_get -s "$HOST" -p 10050 -k "$KEY"
+done
+done
+```
+
+Все четыре агента возвращают agent.ping=1 и версию 7.0.32, в Hosts зелёный ZBX. Latest data содержит элементы PUB, DATA, NODE; наличие всех значений отдельно не подтверждено.
+
+**Не считать задание 14 закрытым.** Требуется создать/назначить Servers для PUB и DATA; Hypervisors для NODE и настроить Proxmox VE by HTTP; Network devices для COD-GW и Cisco IOS by SNMP; проверить фактический сбор данных, итоговый список узлов и соответствие 14.4.1–14.4.6.1. Снимки повторного входа Admin не требуем, вход подтверждён пользователем. Архив восстановленных PNG предназначен для ручной загрузки в images/module-B/14/; до загрузки часть ссылок будет отсутствовать.
+
+![zabbix-all-linux-hosts-added](images/module-B/14/zabbix-all-linux-hosts-added.png)
+
+![zabbix-linux-hosts-latest-data](images/module-B/14/zabbix-linux-hosts-latest-data.png)
+
+![zabbix-all-agents-check](images/module-B/14/zabbix-all-agents-check.png)
