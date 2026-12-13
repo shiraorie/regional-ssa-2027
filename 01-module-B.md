@@ -8186,97 +8186,67 @@ snmpwalk -v2c -c SSA2027monitorRO cod-gw.cod.ssa.prof .1.3.6.1.2.1.1
 
 ![Проверка SNMP с COD-SRV](images/module-B/14/cod-srv-snmp-cod-gw-system-check.png)
 
-### 21.25. Добавление COD-GW в Zabbix
+### 21.25. Настройка тайм-аута SNMP в Zabbix
 
-На COD-ADMIN открыть **Data collection → Hosts → Create host**. Заполнить параметры:
+На COD-ADMIN открыть **Administration → General → Timeouts**. В поле **SNMP agent** установить `30s`, остальные значения оставить без изменения. Сохранить настройки (Configuration updated). Это глобальная настройка SNMP-проверок, применяемая также к другим узлам, если для элемента не задан индивидуальный тайм-аут.
+
+На данном стенде обход ifTable занимал около 18,6 с, ifXTable — около 28,9 с. Короткий тайм-аут приводил к частичным ответам. Не увеличивать глобальный Timeout в конфигурационном файле сервера без необходимости.
+
+### 21.26. Добавление COD-GW в Zabbix
+
+На COD-ADMIN открыть **Data collection → Hosts → Create host**. Если COD-GW уже существует, открыть его настройки вместо создания дубликата.
 
 | Поле | Значение |
 |---|---|
 | Host name / Visible name | COD-GW |
 | Host groups | Network devices |
-| Templates | Network Generic Device by SNMP |
+| Templates | Cisco IOS by SNMP |
 | Interface | SNMP |
 | IP address | 192.168.10.1 |
 | DNS name | cod-gw.cod.ssa.prof |
 | Connect to | DNS |
 | Port | 161 |
 | SNMP version | SNMPv2 |
-| SNMP community | SSA2027monitorRO |
+| SNMP community | Значение, заданное на COD-GW в 21.24 |
 | Max repetition count | 1 |
 | Use combined requests | Снять флажок |
 | Monitored by | Server |
 | Enabled | Да |
 
-Нажать Add (для существующего узла — Update). Не создавать дубликат COD-GW.
+Нажать Add или Update. Снимок первоначального создания показывает исходные параметры повторений; использовать итоговые значения из таблицы.
 
-![cod-gw-zabbix-generic-template-settings](images/module-B/14/cod-gw-zabbix-generic-template-settings.png)
+![Создание COD-GW](images/module-B/14/cod-gw-zabbix-host-create.png)
 
-![cod-gw-zabbix-generic-template-updated](images/module-B/14/cod-gw-zabbix-generic-template-updated.png)
+![Итоговые параметры опроса SNMP](images/module-B/14/cod-gw-zabbix-snmp-optimized-settings.png)
 
-### 21.26. Диагностика несовместимости шаблона Cisco IOS
+![Доступность COD-GW](images/module-B/14/cod-gw-zabbix-monitoring-enabled.png)
 
-На стенде первоначально использовался Cisco IOS by SNMP. Общие показатели поступали, но запросы net.if.walk и другие обходы OID завершались тайм-аутами. Зелёный индикатор SNMP сам по себе не подтверждает сбор всех метрик.
+Не устанавливать промежуточный шаблон Network Generic Device by SNMP при новом развёртывании. Если он уже подключён, учесть, что Unlink and clear удаляет его элементы и их историю; заменить шаблон только при необходимости.
 
-![cod-gw-zabbix-host-create](images/module-B/14/cod-gw-zabbix-host-create.png)
+### 21.27. Проверка мониторинга COD-GW
 
-![cod-gw-zabbix-monitoring-enabled](images/module-B/14/cod-gw-zabbix-monitoring-enabled.png)
+В **Data collection → Hosts → COD-GW → Items** проверить мастер-элемент Cisco IOS: SNMP walk network interfaces (net.if.walk) и обнаруженные элементы интерфейсов. При необходимости запустить мастер-элемент через Execute now.
 
-![cod-gw-zabbix-latest-data](images/module-B/14/cod-gw-zabbix-latest-data.png)
+![Мастер-элементы Cisco](images/module-B/14/zabbix-cod-gw-cisco-interface-walk-retest.png)
 
-![cod-srv-zabbix-cod-gw-snmp-errors](images/module-B/14/cod-srv-zabbix-cod-gw-snmp-errors.png)
+![Обнаруженные элементы](images/module-B/14/zabbix-cod-gw-cisco-discovered-items-retest.png)
 
-На COD-SRV от root проверить отдельные запросы и обходы:
+В **Monitoring → Latest data** выбрать COD-GW, очистить Name и нажать Apply. Проверить фактические значения трафика, ошибок, отброшенных пакетов, состояния и скорости интерфейсов.
 
-```bash
-snmpget -v2c -c SSA2027monitorRO -t 5 -r 1 -On 192.168.10.1 .1.3.6.1.2.1.2.1.0
-snmpwalk -v2c -c SSA2027monitorRO -t 5 -r 1 -On 192.168.10.1 .1.3.6.1.2.1.2.2.1.2
-snmpbulkwalk -v2c -c SSA2027monitorRO -t 5 -r 1 -Cr1 -On 192.168.10.1 .1.3.6.1.2.1.2.2.1.2
-```
+![Фактические метрики интерфейсов](images/module-B/14/zabbix-cod-gw-cisco-interface-metrics-retest.png)
 
-Получено ifNumber=9; в выводе обхода видны loopback.1, UPLINK-TO-GW-1, VLAN-10-COD, VLAN-20-DATA и VLAN-30-PUBLIC. Объединённые запросы и обходы с большим количеством повторений оказались ненадёжными.
+На момент проверки зарегистрировано 68 элементов (45 обнаруженных автоматически). Для COD получены 13,52 Кбит/с входящего и 419,22 Кбит/с исходящего трафика, состояние up (1), скорость 10 Гбит/с по SNMP, ошибки и отброшенные пакеты 0. Для DATA получено 414,89 Кбит/с входящего трафика. Это снимок текущего состояния, не нормативные значения. Используются 64-битные счётчики ifHCInOctets и ifHCOutOctets.
 
-![cod-gw-snmp-manual-diagnostics](images/module-B/14/cod-gw-snmp-manual-diagnostics.png)
-
-![cod-srv-snmp-cod-gw-interfaces](images/module-B/14/cod-srv-snmp-cod-gw-interfaces.png)
-
-![cod-gw-zabbix-snmp-optimized-settings](images/module-B/14/cod-gw-zabbix-snmp-optimized-settings.png)
-
-![cod-gw-zabbix-snmp-walk-not-supported](images/module-B/14/cod-gw-zabbix-snmp-walk-not-supported.png)
-
-![cod-gw-zabbix-latest-data-after-optimization](images/module-B/14/cod-gw-zabbix-latest-data-after-optimization.png)
-
-![cod-srv-zabbix-snmp-log-after-optimization](images/module-B/14/cod-srv-zabbix-snmp-log-after-optimization.png)
-
-В Data collection → Templates найти Generic: доступен Network Generic Device by SNMP; поиск EcoRouter не дал штатного шаблона на данном стенде.
-
-![zabbix-generic-snmp-template-search](images/module-B/14/zabbix-generic-snmp-template-search.png)
-
-Для ранее созданного COD-GW открыть настройки узла, удалить связь Cisco IOS by SNMP через Unlink and clear (это удаляет связанные элементы и их историю), затем подключить Network Generic Device by SNMP и сохранить параметры из 21.25. Для нового развёртывания сразу использовать универсальный шаблон; этап с Cisco повторять не нужно. Если конкурсное задание требует именно Cisco IOS, замену считать техническим обходным решением, а не буквальным выполнением этого требования.
-
-### 21.27. Итоговая проверка COD-GW
-
-Data collection → Hosts → COD-GW → Discovery rules: проверить EtherLike-MIB Discovery и Network interfaces discovery. Обе включены. После обнаружения число элементов выросло с 12 до 57.
-
-![cod-gw-zabbix-generic-discovery-rules](images/module-B/14/cod-gw-zabbix-generic-discovery-rules.png)
-
-Monitoring → Latest data → Hosts: COD-GW → Apply. Проверить System name (cod-gw), System description (EcoRouterOS), Uptime (network) и данные сетевых интерфейсов. 
-
-![cod-gw-zabbix-generic-latest-data](images/module-B/14/cod-gw-zabbix-generic-latest-data.png)
-
-![cod-gw-zabbix-generic-interface-metrics](images/module-B/14/cod-gw-zabbix-generic-interface-metrics.png)
-
-На снимке VLAN-10-COD: входящий трафик 12,52 Kbps, исходящий 484,03 Kbps, состояние up (1), ошибки и отброшенные пакеты 0. Для VLAN-20-DATA видны входящий трафик 438,22 Kbps и исходящий 9,46 Kbps. Это фактические значения на момент проверки, не нормативы.
-
-В Latest data выбрать State → Not supported → Apply. Результат No data found подтверждает отсутствие отображаемых неподдерживаемых элементов COD-GW на момент проверки.
-
-![cod-gw-zabbix-generic-unsupported-items](images/module-B/14/cod-gw-zabbix-generic-unsupported-items.png)
-
-На COD-SRV проверить журнал:
+На COD-SRV проверить свежие записи журнала:
 
 ```bash
 grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 ```
 
-![cod-gw-zabbix-generic-server-log](images/module-B/14/cod-gw-zabbix-generic-server-log.png)
+![Журнал повторной проверки](images/module-B/14/cod-srv-zabbix-cisco-snmp-retest-log.png)
 
-В журнале присутствуют тайм-ауты прежнего шаблона и запись connection restored. Долговременная стабильность отдельно не проверена. Базовый мониторинг COD-GW, обнаружение интерфейсов и получение их статистики подтверждены. Задание 14 в целом не закрывать до сверки оставшихся требований конкурсного задания.
+В журнале остались ошибки предварительной обработки system.sw.os[sysDescr.0] и entity_sn.discovery. Проверить **Monitoring → Latest data → State: Not supported** и **Data collection → Hosts → COD-GW → Discovery**. Не отключать элементы вслепую. Долговременная стабильность и полное отсутствие неподдерживаемых элементов пока не подтверждены.
+
+Базовый SNMP-мониторинг и получение статистики интерфейсов через Cisco IOS by SNMP подтверждены. Задание 14 целиком не закрывать до итоговой сверки требований.
+
+[История диагностики, альтернативный шаблон и промежуточные скриншоты](diagnostics/14-cod-gw-snmp.md).
