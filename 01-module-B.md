@@ -8130,3 +8130,54 @@ Monitoring → Latest data → NODE. Не фильтровать Name по сл�
 ![cod-srv-proxmox-storage-metrics](images/module-B/14/cod-srv-proxmox-storage-metrics.png)
 
 Мониторинг NODE через API и обнаружение хранилищ подтверждены. Мониторинг отдельных ВМ пока не подтверждён: в ответе cluster/resources на момент проверки нет QEMU/LXC. Не считать задание 14 целиком завершённым: остаётся COD-GW через SNMP, итоговая проверка требований задания.
+
+
+### 21.24. Настройка SNMP на COD-GW
+
+Пункты 14.4.6 и 14.4.6.1. Маршрутизатор EcoRouterOS, внутренний адрес 192.168.10.1, сервер мониторинга 192.168.10.3. Использовать консоль маршрутизатора. Исходный профиль безопасности 1 запрещает UDP/161; привязанный профиль нельзя редактировать. Создать профиль 2 с сохранением прежних правил и исключением только для сервера мониторинга:
+
+```text
+configure terminal
+security-profile 2
+rule 0 permit tcp any any eq 22
+rule 1 deny tcp any any eq 23
+rule 2 deny tcp any any eq 161
+rule 3 deny udp any any eq 22
+rule 4 deny udp any any eq 23
+rule 5 permit udp host 192.168.10.3 host 192.168.10.1 eq 161
+rule 6 deny udp any any eq 161
+exit
+security 2
+end
+show security-profile
+show ip vrf
+write memory
+```
+
+Проверить, что VRF default использует профиль 2, а разрешающее правило UDP/161 находится перед запрещающим. Затем включить SNMP с community только для чтения:
+
+```text
+configure terminal
+snmp-server enable snmp vr default
+snmp-server community SSA2027monitorRO ro
+end
+write memory
+```
+
+![Настройка SNMP и сохранение конфигурации COD-GW](images/module-B/14/cod-gw-snmp-configuration.png)
+
+На COD-SRV от root выполнить:
+
+```bash
+getent hosts cod-gw.cod.ssa.prof
+ping -c 4 cod-gw.cod.ssa.prof
+snmpwalk -v2c -c SSA2027monitorRO cod-gw.cod.ssa.prof .1.3.6.1.2.1.1
+```
+
+Получены sysDescr EcoRouterOS, vm_qemu; sysObjectID 1.3.6.1.4.1.45555.2; sysName cod-gw и sysUpTime. Опрос SNMP с COD-SRV подтверждён. SNMPv2c не шифрует community, поэтому ограничение источника обязательно; использовать указанное значение только в конкурсном стенде.
+
+![Проверка SNMP с COD-SRV](images/module-B/14/cod-srv-snmp-cod-gw-system-check.png)
+
+### 21.25. Добавление COD-GW в Zabbix (следующий этап)
+
+На COD-ADMIN: Data collection → Hosts → Create host. Host name и Visible name COD-GW, группа Network devices, шаблон Cisco IOS by SNMP, интерфейс SNMP, IP 192.168.10.1, DNS cod-gw.cod.ssa.prof, Connect to DNS, порт 161, SNMPv2, community SSA2027monitorRO, Monitored by Server, Enabled. Нажать Add. Проверить зелёный SNMP и реальные значения в Monitoring → Latest data. Фактически используется EcoRouterOS, поэтому специфичные для Cisco элементы могут не поддерживаться. Пока добавление узла и сбор метрик через Zabbix не подтверждены.
