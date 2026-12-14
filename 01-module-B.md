@@ -5084,7 +5084,14 @@ Requires=dev-md0.device
 After=dev-md0.device network.service network-online.target
 Wants=network-online.target
 EOF
+mkdir -p /etc/systemd/system/dev-md0.device.d
+cat > /etc/systemd/system/dev-md0.device.d/timeout.conf <<'EOF'
+[Unit]
+JobTimeoutSec=180s
+JobRunningTimeoutSec=180s
+EOF
 systemctl daemon-reload
+systemctl show dev-md0.device -p JobTimeoutUSec -p JobRunningTimeoutUSec
 systemctl cat target.service
 systemctl status dev-md0.device --no-pager
 targetcli saveconfig
@@ -5103,7 +5110,7 @@ ls -lh /etc/target/saveconfig.json
 
 ![data-iscsi-final-check](images/module-B/11/data-iscsi-final-check.png)
 
-Подтверждены backstore data на /dev/md0, LUN 0, единственный ACL NODE, портал 192.168.20.2:3260, сохранённый saveconfig.json и автозагрузка target.service. Службу восстановления пока не запускали: конфигурация LIO уже активна в ядре. Проверка после перезагрузки подтверждена в 16.16; подключение NODE — в этапе 17.
+Подтверждены backstore data на /dev/md0, LUN 0, единственный ACL NODE, портал 192.168.20.2:3260, сохранённый saveconfig.json и автозагрузка target.service. Службу восстановления при первоначальном создании не запускаем повторно: конфигурация LIO уже активна в ядре. Тайм-аут 180 секунд проверен после обновления ядра DATA и контрольной перезагрузки: RAID и LIO восстановились автоматически. При отсутствии цели после загрузки не выполнять saveconfig поверх пустой конфигурации. Проверка после перезагрузки подтверждена в 16.16; подключение NODE — в этапе 17.
 
 ### 16.15. FTP (пункты 11.5–11.5.3)
 
@@ -8119,3 +8126,57 @@ grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 ![Итоговый список узлов Zabbix](images/module-B/14/zabbix-all-hosts-final.png)
 
 На итоговом снимке все четыре узла включены, ZBX/SNMP зелёные, шаблоны и DNS-интерфейсы соответствуют заданию. COD-SRV — дополнительный узел, удалять его не требуется. Группы и Default time zone Europe/Moscow (Administration → General → GUI) подтверждены оператором стенда без отдельных итоговых снимков. Проверки HTTPS, перенаправления, PostgreSQL и входа Admin описаны выше. Отдельные неподдерживаемые метрики стандартных шаблонов не являются самостоятельным требованием задания; не отключать их без анализа. Задание 14 завершено для учебного стенда; это не официальная экспертная оценка.
+
+## Этап 22. Кибер Бэкап 18.5 (задание 15)
+
+### 22.1–22.5. Подготовка DATA
+
+На DATA от root проверить FQDN, IP, ядро, память, свободное место и наличие addons.iso. На стенде DATA: 192.168.20.2/24, FQDN data.cod.ssa.prof. Если имя короткое, настроить hostnamectl set-hostname data.cod.ssa.prof и корректную запись в /etc/hosts с фактическим IP, не удаляя прочие необходимые записи.
+
+```bash
+clear
+hostname -f
+uname -r
+ip -br a
+free -h
+df -h
+lsblk
+apt-get update
+apt-get install -y kernel-source-6.12 kernel-headers-modules-6.12 gcc make kmod-sign mokutil fonts-ttf-ms fonts-ttf-liberation fonts-ttf-dejavu fonts-ttf-PTAstra fonts-ttf-paratype-pt-*
+```
+
+### 22.6–22.7. Согласование ядра и заголовков
+
+При несовпадении версии загруженного ядра и заголовков выполнить update-kernel -y, затем перезагрузить DATA только при отсутствии активных операций с iSCSI на NODE. Полный dist-upgrade не потребовался. На стенде переход с 6.12.27 на 6.12.120 выполнен успешно.
+
+```bash
+clear
+uname -r
+rpm -q kernel-headers-modules-6.12
+ls -ld /lib/modules/$(uname -r)/build
+systemctl is-active target vsftpd chronyd zabbix_agentd
+cat /proc/mdstat
+targetcli ls
+ss -lntp | grep -E ':3260|:10050'
+systemctl --failed
+```
+
+При настройке iSCSI использовать тайм-аут из 16.14. После перезагрузки DATA на NODE проверить pvesm status, iscsiadm -m session, pvs, vgs. Автоматическое восстановление подтверждено 14.12.2026. Служба агента ALT называется zabbix_agentd, не zabbix-agent.
+
+### 22.8–22.9. Подготовка установщика
+
+```bash
+clear
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
+mkdir -p /mnt/addons
+# На проверенном стенде addons.iso — /dev/sr0; на другом сверить устройство.
+mount -o ro /dev/sr0 /mnt/addons
+ls -lh /mnt/addons
+cp /mnt/addons/CyberBackup_18_64-bit.x86_64 /root/
+umount /mnt/addons
+chmod +x /root/CyberBackup_18_64-bit.x86_64
+cd /root
+./CyberBackup_18_64-bit.x86_64 --help
+```
+
+Подтверждены параметры --force-postgres, --postgres-user, --postgres-password, --postgres-host, --postgres-port и --web-server-port. Установка пока не выполнена. Пароли брать из конкурсного задания, не публиковать реальные секреты.
