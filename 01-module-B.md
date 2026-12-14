@@ -433,91 +433,7 @@ show running-config | include domain-name
 
 ### NODE (VMID 1000)
 
-На учебном стенде установлен Proxmox VE 9.1.1 на Debian 13.2 вместо Альт Виртуализации 11. Настройка проверена на данном гипервизоре. Короткое имя узла — `node`, полное доменное имя — `node.cod.ssa.prof`. В модуле Д упоминается `node1`; в данном учебном решении используется согласованное имя `node`.
-
-> **ВНИМАНИЕ:** переименование выполняется внутри NODE, а не на внешнем гипервизоре. Способ предназначен для автономного узла без созданных гостевых машин и контейнеров. Не применяйте его к действующему кластеру.
-
-Проверяем исходное состояние:
-
-```bash
-cat /etc/os-release
-hostnamectl
-cat /etc/hosts
-pveversion
-ls /etc/pve/nodes/
-ip -br link
-```
-
-<p align="center">
-  <img src="images/module-B/01/hostname-node-before.png" width="700" />
-</p>
-
-Создаём резервные копии:
-
-```bash
-cp /etc/hostname /root/hostname.bak
-cp /etc/hosts /root/hosts.bak
-```
-
-Открываем файл имени устройства:
-
-```bash
-nano /etc/hostname
-```
-
-Записываем короткое имя:
-
-```text
-node
-```
-
-Открываем файл локального разрешения имён:
-
-```bash
-nano /etc/hosts
-```
-
-> **ВАЖНО!** IP-адрес устройства NODE на вашем стенде может отличаться от адреса, представленного на скриншоте. Не копируйте IP-адрес из примера. Сохраните существующий IP-адрес в файле `/etc/hosts`, изменив только короткое и полное доменные имена устройства. Настройка IP-адресации будет выполняться отдельно.
-
-Строка с именем узла должна иметь следующий вид (вместо обозначения IP-адреса оставьте фактический адрес вашего узла):
-
-```text
-<ТЕКУЩИЙ_IP_NODE> node.cod.ssa.prof node
-```
-
-Остальные строки оставляем без изменений. Сохраняем файлы и проверяем:
-
-```bash
-cat /etc/hostname
-cat /etc/hosts
-```
-
-<p align="center">
-  <img src="images/module-B/01/hostname-node-config.png" width="700" />
-</p>
-
-Перезагружаем автономный пустой гипервизор:
-
-```bash
-reboot
-```
-
-После загрузки проверяем:
-
-```bash
-hostname
-hostname -f
-ls /etc/pve/nodes/
-systemctl is-active pve-cluster pveproxy pvedaemon
-```
-
-Ожидаем короткое имя `node`, FQDN `node.cod.ssa.prof` и состояние `active` у трёх служб.
-
-<p align="center">
-  <img src="images/module-B/01/hostname-node.png" width="700" />
-</p>
-
-На учебном стенде все три службы активны, имена подтверждены. В каталоге /etc/pve/nodes/ остался старый каталог NODE; не удаляем его без проверки содержимого. Доступность веб-интерфейса и окончательную сетевую конфигурацию проверим позднее в задании 10.
+Используется Альт Виртуализация PVE Edition 11.1 (ветка p11), а не Debian. Настройку имени, сети, административной учётной записи, SSH, NTP и iSCSI выполняйте единожды внутри NODE по этапу 17. Не применяйте инструкции для Debian и не изменяйте внешний гипервизор. На учебном стенде короткое имя — `node`, FQDN — `node.cod.ssa.prof`. При изменении имени сохраняйте фактический IP в `/etc/hosts` до настройки адресации. На действующем кластере или при наличии гостевых ВМ не применяйте процедуру переименования пустого одиночного узла.
 
 ## Задание 1.2. Административные учётные записи
 
@@ -5014,60 +4930,15 @@ chronyc waitsync 30
 
 ```bash
 control chrony
-grep -Ev '^#|^ (пункты 11.1–11.3)
-
-> 11.1. Используйте хост DATA;
->
-> 11.2. Добавьте 2 дополнительных диска по 10 ГБ к хосту DATA;
->
-> 11.3. Диски сгруппируйте в исполнении RAID 0;
-
-> [!CAUTION]
-> **Имена дисков на каждом стенде могут отличаться!** Нельзя копировать команду создания RAID без предварительной проверки. На нашем стенде системный диск — /dev/sdc (20 ГБ, разделы swap и ext4, смонтированный в /), дополнительные диски — /dev/sda и /dev/sdb (по 10 ГБ). На другом стенде системным может оказаться /dev/sda или /dev/sdb. Сверьте размер, тип, разделы, точки монтирования, модель и серийный номер (если доступен). Не используйте системный диск, его разделы, занятые диски и носители с необходимыми данными. Имена в команде ниже — пример для проверенного учебного стенда, а не универсальные значения. После перезагрузки имена также могут измениться. Конфигурацию массива сохраняйте по UUID.
-
-```bash
-lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,SERIAL
-findmnt /
-ls -l /dev/disk/by-id/
-cat /proc/mdstat
-# Только после определения двух дополнительных дисков; здесь sda и sdb — пример:
-wipefs -n /dev/sda /dev/sdb
-mdadm --examine /dev/sda /dev/sdb
+grep -Ev '^#|^$' /etc/chrony.conf
+timedatectl
+chronyc sources -n
+chronyc tracking
+systemctl is-active chronyd
+systemctl is-enabled chronyd
 ```
 
-![data-disks-preflight](images/module-B/11/data-disks-preflight.png)
-
-![data-raid0-preflight](images/module-B/11/data-raid0-preflight.png)
-
-На нашем стенде два дополнительных диска уже предоставлены организатором, сигнатуры и метаданные RAID не обнаружены. Только после проверки фактических имён выполняем от root на DATA:
-
-```bash
-mdadm --create /dev/md0 --level=0 --raid-devices=2 --metadata=1.2 /dev/sda /dev/sdb
-cat /proc/mdstat
-mdadm --detail /dev/md0
-lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS
-```
-
-![data-raid0-create-check](images/module-B/11/data-raid0-create-check.png)
-
-Подтверждены RAID 0, 19.98 GiB, два активных диска, Failed Devices 0, State clean, chunk 512 KiB. Файловую систему не создаём: массив предназначен для блочного хранилища iSCSI.
-
-```bash
-if [ -f /etc/mdadm.conf ]; then
-    cp -a /etc/mdadm.conf /root/mdadm.conf.bak
-fi
-ARRAY_LINE="$(mdadm --detail --scan /dev/md0)"
-if [ -n "$ARRAY_LINE" ]; then
-    grep -Fxq "$ARRAY_LINE" /etc/mdadm.conf 2>/dev/null || echo "$ARRAY_LINE" >> /etc/mdadm.conf
-fi
-mdadm --detail --scan
-cat /etc/mdadm.conf
-```
-
-![data-raid0-persistent-config](images/module-B/11/data-raid0-persistent-config.png)
-
-Запись ARRAY с UUID подтверждена. Восстановление после перезагрузки подтверждено в 16.16.
-
+![data-ntp-check](images/module-B/09/data-ntp-check.png)
 
 ### 16.12. RAID 0 (пункты 11.1–11.3)
 
@@ -5768,18 +5639,7 @@ systemctl is-enabled chronyd
 
 ### 17.13–17.14. ACL и обнаружение iSCSI
 
-На тренировочном стенде после замены Debian на ALT изменился IQN. На чемпионате сразу использовать фактический InitiatorName из 17.1–17.6. На DATA, только если нет активных сессий, выполнена замена старого ACL (пример, не универсальная команда):
-
-```bash
-targetcli sessions
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls create iqn.2001-04.ru.alt:01:cedbf6d27813
-targetcli /iscsi/iqn.2026-12.prof.ssa.cod:data/tpg1/acls delete iqn.1993-08.org.debian:01:2a6346851967
-targetcli saveconfig
-targetcli ls
-targetcli sessions
-```
-
-![data-iscsi-alt-node-acl-check](images/module-B/11/data-iscsi-alt-node-acl-check.png)
+На DATA должен быть настроен ACL с фактическим IQN инициатора Альт Виртуализации, полученным на NODE в этапе 17.1–17.6 (см. также 16.14). Если ACL уже создан правильно, ничего не менять. При необходимости исправления старого ACL сначала проверить `targetcli sessions`; при активных сессиях не изменять ACL без отдельной диагностики. Не копировать IQN другого стенда.
 
 На NODE (месяц цели сверить с заданием и DATA):
 
