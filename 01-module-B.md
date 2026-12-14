@@ -8129,9 +8129,11 @@ grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 
 ## Этап 22. Кибер Бэкап 18.5 (задание 15)
 
-### 22.1–22.5. Подготовка DATA
+Статус: подготовка DATA и создание роли PostgreSQL подтверждены. Удалённое подключение и установка ещё не выполнены. Используется инструкция разработчика [EduNet, раздел 15](https://edunet.au-team.ru/mod/page/view.php?id=1486) как дополнительный источник; параметры внешней СУБД подтверждены справкой установщика.
 
-На DATA от root проверить FQDN, IP, ядро, память, свободное место и наличие addons.iso. На стенде DATA: 192.168.20.2/24, FQDN data.cod.ssa.prof. Если имя короткое, настроить hostnamectl set-hostname data.cod.ssa.prof и корректную запись в /etc/hosts с фактическим IP, не удаляя прочие необходимые записи.
+### 22.1–22.3. Проверка DATA
+
+На DATA от root:
 
 ```bash
 clear
@@ -8140,14 +8142,55 @@ uname -r
 ip -br a
 free -h
 df -h
-lsblk
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
+```
+
+<!-- Скриншоты: images/module-B/15/data-backup-environment.png, data-backup-addons-check.png, data-backup-dependencies-check.png -->
+
+### 22.4. Имя DATA (только если необходимо)
+
+На проверенном стенде IP 192.168.20.2/24, FQDN data.cod.ssa.prof. Если имя уже корректно, пропустить изменение. Сохранить прочие записи hosts и использовать фактический IP.
+
+```bash
+clear
+hostnamectl set-hostname data.cod.ssa.prof
+nano /etc/hosts
+```
+
+Добавить или исправить строку (IP сверить):
+
+```text
+192.168.20.2 data.cod.ssa.prof data
+```
+
+```bash
+clear
+hostname -f
+getent hosts data.cod.ssa.prof
+```
+
+<!-- Скриншот: images/module-B/15/data-backup-fqdn-after.png -->
+
+### 22.5. Зависимости установщика
+
+```bash
+clear
 apt-get update
 apt-get install -y kernel-source-6.12 kernel-headers-modules-6.12 gcc make kmod-sign mokutil fonts-ttf-ms fonts-ttf-liberation fonts-ttf-dejavu fonts-ttf-PTAstra fonts-ttf-paratype-pt-*
 ```
 
+<!-- Скриншот: images/module-B/15/data-backup-dependencies-install.png -->
+
 ### 22.6–22.7. Согласование ядра и заголовков
 
-При несовпадении версии загруженного ядра и заголовков выполнить update-kernel -y, затем перезагрузить DATA только при отсутствии активных операций с iSCSI на NODE. Полный dist-upgrade не потребовался. На стенде переход с 6.12.27 на 6.12.120 выполнен успешно.
+Если версии загруженного ядра и заголовков не совпадают, выполнить:
+
+```bash
+clear
+update-kernel -y
+```
+
+Перезагрузить DATA только при отсутствии работающих гостей и активных операций с iSCSI на NODE. Полный dist-upgrade не потребовался. На стенде переход с 6.12.27 на 6.12.120 выполнен успешно.
 
 ```bash
 clear
@@ -8161,7 +8204,20 @@ ss -lntp | grep -E ':3260|:10050'
 systemctl --failed
 ```
 
-При настройке iSCSI использовать тайм-аут из 16.14. После перезагрузки DATA на NODE проверить pvesm status, iscsiadm -m session, pvs, vgs. Автоматическое восстановление подтверждено 14.12.2026. Служба агента ALT называется zabbix_agentd, не zabbix-agent.
+При настройке iSCSI использовать тайм-аут из 16.14. После перезагрузки DATA на NODE проверить:
+
+```bash
+clear
+pvesm status
+iscsiadm -m session
+pvs
+vgs
+lvs
+```
+
+Автоматическое восстановление подтверждено 14.12.2026. Служба агента ALT называется zabbix_agentd, не zabbix-agent. Имена физических дисков RAID после перезагрузки могут меняться; массив не пересоздавать.
+
+<!-- Скриншоты: images/module-B/15/data-backup-kernel-update.png, data-backup-postreboot-check.png, data-services-final-reboot-check.png; images/module-B/10/node-iscsi-after-data-reboot.png -->
 
 ### 22.8–22.9. Подготовка установщика
 
@@ -8179,4 +8235,67 @@ cd /root
 ./CyberBackup_18_64-bit.x86_64 --help
 ```
 
-Подтверждены параметры --force-postgres, --postgres-user, --postgres-password, --postgres-host, --postgres-port и --web-server-port. Установка пока не выполнена. Пароли брать из конкурсного задания, не публиковать реальные секреты.
+Подтверждены параметры --force-postgres, --postgres-user, --postgres-password, --postgres-host, --postgres-port и --web-server-port.
+
+<!-- Скриншоты: images/module-B/15/data-backup-addons-mounted.png, data-backup-installer-ready.png, data-backup-installer-help.png -->
+
+### 22.10. PostgreSQL: создание роли
+
+На COD-SRV от root. PostgreSQL уже установлен для Zabbix, повторно не инициализировать. На ALT использовать runuser, не su - postgres.
+
+```bash
+clear
+runuser -u postgres -- psql -P pager=off -c '\du' -c '\l' -c 'SHOW hba_file;' -c 'SHOW config_file;' -c 'SHOW listen_addresses;' -c 'SHOW port;'
+```
+
+При запросе ввести существующий пароль postgres. Подтверждены PostgreSQL 18.7, база zabbix, порт 5432, listen_addresses localhost.
+
+```bash
+clear
+runuser -u postgres -- psql
+```
+
+В psql (только если роль ещё не существует):
+
+```sql
+CREATE ROLE backup_user WITH LOGIN CREATEDB;
+\password backup_user
+\du backup_user
+\q
+```
+
+Ввести пароль из пункта 15.2 конкурсного задания дважды. Создание роли с CREATEDB подтверждено; SUPERUSER не выдавался. Базы для Кибер Бэкап пока не создавались. Достаточность прав проверяется при установке.
+
+<!-- Скриншоты: images/module-B/15/cod-srv-backup-postgresql-before.png, cod-srv-backup-postgresql-user.png -->
+
+### 22.11. Проверка сетевых настроек PostgreSQL
+
+На COD-SRV:
+
+```bash
+clear
+grep -Ev '^[[:space:]]*#|^[[:space:]]*$' /var/lib/pgsql/data/pg_hba.conf
+grep -nE '^[[:space:]]*(listen_addresses|port)[[:space:]]*=' /var/lib/pgsql/data/postgresql.conf
+systemctl list-units --type=service --all --no-pager | grep -i postgres
+```
+
+Подтверждено: локальные правила SCRAM-SHA-256, postgresql.service и zabbix_pgsql.service активны. Явные активные строки listen_addresses и port в основном файле не найдены; фактические значения получены через SHOW. Следующий шаг — открыть прослушивание на IP COD-SRV 192.168.10.3, сохранив localhost, и разрешить доступ backup_user с DATA 192.168.20.2/32. Эти изменения ещё не выполнялись.
+
+<!-- Скриншот: images/module-B/15/cod-srv-backup-postgresql-hba-before.png -->
+
+### 22.12. Проверка компонентов
+
+На DATA:
+
+```bash
+clear
+cd /root
+./CyberBackup_18_64-bit.x86_64 --version
+./CyberBackup_18_64-bit.x86_64 --components-list
+```
+
+Версия 18.5.40801. Подтверждены идентификаторы AcronisCentralizedManagementServer, BackupAndRecoveryAgent, StorageServer, PostgreSqlAgentFeature. Для DATA планируются сервер управления, агент Linux и узел хранения; PostgreSQL-агент предназначен для COD-SRV. Установка пока не запускалась.
+
+<!-- Скриншот: images/module-B/15/data-backup-installer-components.png -->
+
+Пароли и токены в репозиторий не помещать. Скриншоты указаны в комментариях до загрузки PNG, чтобы не создавать битые ссылки.
