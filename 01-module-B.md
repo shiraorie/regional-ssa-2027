@@ -5106,6 +5106,8 @@ ls -lh /etc/target/saveconfig.json
 
 ![data-iscsi-service-override](images/module-B/11/data-iscsi-service-override.png)
 
+![Проверка тайм-аута RAID 180 секунд](images/module-B/11/data-iscsi-device-timeout-check.png)
+
 ![data-iscsi-saveconfig](images/module-B/11/data-iscsi-saveconfig.png)
 
 ![data-iscsi-final-check](images/module-B/11/data-iscsi-final-check.png)
@@ -8145,7 +8147,9 @@ df -h
 lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
 ```
 
-<!-- Скриншоты: images/module-B/15/data-backup-environment.png, data-backup-addons-check.png, data-backup-dependencies-check.png -->
+![data-backup-environment](images/module-B/15/data-backup-environment.png)
+
+![data-backup-addons-check](images/module-B/15/data-backup-addons-check.png)
 
 ### 22.4. Имя DATA (только если необходимо)
 
@@ -8169,7 +8173,7 @@ hostname -f
 getent hosts data.cod.ssa.prof
 ```
 
-<!-- Скриншот: images/module-B/15/data-backup-fqdn-after.png -->
+![data-backup-fqdn-after](images/module-B/15/data-backup-fqdn-after.png)
 
 ### 22.5. Зависимости установщика
 
@@ -8179,7 +8183,7 @@ apt-get update
 apt-get install -y kernel-source-6.12 kernel-headers-modules-6.12 gcc make kmod-sign mokutil fonts-ttf-ms fonts-ttf-liberation fonts-ttf-dejavu fonts-ttf-PTAstra fonts-ttf-paratype-pt-*
 ```
 
-<!-- Скриншот: images/module-B/15/data-backup-dependencies-install.png -->
+![data-backup-dependencies-install](images/module-B/15/data-backup-dependencies-install.png)
 
 ### 22.6–22.7. Согласование ядра и заголовков
 
@@ -8217,7 +8221,13 @@ lvs
 
 Автоматическое восстановление подтверждено 14.12.2026. Служба агента ALT называется zabbix_agentd, не zabbix-agent. Имена физических дисков RAID после перезагрузки могут меняться; массив не пересоздавать.
 
-<!-- Скриншоты: images/module-B/15/data-backup-kernel-update.png, data-backup-postreboot-check.png, data-services-final-reboot-check.png; images/module-B/10/node-iscsi-after-data-reboot.png -->
+![data-backup-kernel-update](images/module-B/15/data-backup-kernel-update.png)
+
+![data-backup-postreboot-check](images/module-B/15/data-backup-postreboot-check.png)
+
+![data-services-final-reboot-check](images/module-B/15/data-services-final-reboot-check.png)
+
+![node-iscsi-after-data-reboot](images/module-B/10/node-iscsi-after-data-reboot.png)
 
 ### 22.8–22.9. Подготовка установщика
 
@@ -8237,7 +8247,11 @@ cd /root
 
 Подтверждены параметры --force-postgres, --postgres-user, --postgres-password, --postgres-host, --postgres-port и --web-server-port.
 
-<!-- Скриншоты: images/module-B/15/data-backup-addons-mounted.png, data-backup-installer-ready.png, data-backup-installer-help.png -->
+![data-backup-addons-mounted](images/module-B/15/data-backup-addons-mounted.png)
+
+![data-backup-installer-ready](images/module-B/15/data-backup-installer-ready.png)
+
+![data-backup-installer-help](images/module-B/15/data-backup-installer-help.png)
 
 ### 22.10. PostgreSQL: создание роли
 
@@ -8266,7 +8280,9 @@ CREATE ROLE backup_user WITH LOGIN CREATEDB;
 
 Ввести пароль из пункта 15.2 конкурсного задания дважды. Создание роли с CREATEDB подтверждено; SUPERUSER не выдавался. Базы для Кибер Бэкап пока не создавались. Достаточность прав проверяется при установке.
 
-<!-- Скриншоты: images/module-B/15/cod-srv-backup-postgresql-before.png, cod-srv-backup-postgresql-user.png -->
+![cod-srv-backup-postgresql-before](images/module-B/15/cod-srv-backup-postgresql-before.png)
+
+![cod-srv-backup-postgresql-user](images/module-B/15/cod-srv-backup-postgresql-user.png)
 
 ### 22.11. Проверка сетевых настроек PostgreSQL
 
@@ -8281,7 +8297,7 @@ systemctl list-units --type=service --all --no-pager | grep -i postgres
 
 Подтверждено: локальные правила SCRAM-SHA-256, postgresql.service и zabbix_pgsql.service активны. Явные активные строки listen_addresses и port в основном файле не найдены; фактические значения получены через SHOW. Следующий шаг — открыть прослушивание на IP COD-SRV 192.168.10.3, сохранив localhost, и разрешить доступ backup_user с DATA 192.168.20.2/32. Эти изменения ещё не выполнялись.
 
-<!-- Скриншот: images/module-B/15/cod-srv-backup-postgresql-hba-before.png -->
+![cod-srv-backup-postgresql-hba-before](images/module-B/15/cod-srv-backup-postgresql-hba-before.png)
 
 ### 22.12. Проверка компонентов
 
@@ -8296,6 +8312,6 @@ cd /root
 
 Версия 18.5.40801. Подтверждены идентификаторы AcronisCentralizedManagementServer, BackupAndRecoveryAgent, StorageServer, PostgreSqlAgentFeature. Для DATA планируются сервер управления, агент Linux и узел хранения; PostgreSQL-агент предназначен для COD-SRV. Установка пока не запускалась.
 
-<!-- Скриншот: images/module-B/15/data-backup-installer-components.png -->
+![data-backup-installer-components](images/module-B/15/data-backup-installer-components.png)
 
-Пароли и токены в репозиторий не помещать. Скриншоты указаны в комментариях до загрузки PNG, чтобы не создавать битые ссылки.
+Пароли и токены в репозиторий не помещать. Скриншоты проверенных этапов размещены рядом с соответствующими командами.
