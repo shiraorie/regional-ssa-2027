@@ -8131,7 +8131,7 @@ grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 
 ## Этап 22. Кибер Бэкап 18.5 (задание 15)
 
-Статус: подготовка DATA и создание роли PostgreSQL подтверждены. Удалённое подключение и установка ещё не выполнены. Используется инструкция разработчика [EduNet, раздел 15](https://edunet.au-team.ru/mod/page/view.php?id=1486) как дополнительный источник; параметры внешней СУБД подтверждены справкой установщика.
+Статус: установка компонентов, внешняя PostgreSQL, доверенный HTTPS и вход admin подтверждены. Агенты и резервное копирование ещё не проверены. Используется инструкция разработчика [EduNet, раздел 15](https://edunet.au-team.ru/mod/page/view.php?id=1486) как дополнительный источник; параметры внешней СУБД подтверждены справкой установщика.
 
 ### 22.1–22.3. Проверка DATA
 
@@ -8278,7 +8278,7 @@ CREATE ROLE backup_user WITH LOGIN CREATEDB;
 \q
 ```
 
-Ввести пароль из пункта 15.2 конкурсного задания дважды. Создание роли с CREATEDB подтверждено; SUPERUSER не выдавался. Базы для Кибер Бэкап пока не создавались. Достаточность прав проверяется при установке.
+Ввести пароль из пункта 15.2 конкурсного задания дважды. Первоначально роль создана с CREATEDB; перед установкой добавлено SUPERUSER согласно требованиям установщика (см. 22.15). Базы создаёт установщик.
 
 ![cod-srv-backup-postgresql-before](images/module-B/15/cod-srv-backup-postgresql-before.png)
 
@@ -8295,7 +8295,7 @@ grep -nE '^[[:space:]]*(listen_addresses|port)[[:space:]]*=' /var/lib/pgsql/data
 systemctl list-units --type=service --all --no-pager | grep -i postgres
 ```
 
-Подтверждено: локальные правила SCRAM-SHA-256, postgresql.service и zabbix_pgsql.service активны. Явные активные строки listen_addresses и port в основном файле не найдены; фактические значения получены через SHOW. Следующий шаг — открыть прослушивание на IP COD-SRV 192.168.10.3, сохранив localhost, и разрешить доступ backup_user с DATA 192.168.20.2/32. Эти изменения ещё не выполнялись.
+Подтверждено: локальные правила SCRAM-SHA-256, postgresql.service и zabbix_pgsql.service активны. Явные активные строки listen_addresses и port в основном файле не найдены; фактические значения получены через SHOW. Следующий шаг — открыть прослушивание на IP COD-SRV 192.168.10.3, сохранив localhost, и разрешить доступ backup_user с DATA 192.168.20.2/32. Настройка выполнена в 22.13.
 
 ![cod-srv-backup-postgresql-hba-before](images/module-B/15/cod-srv-backup-postgresql-hba-before.png)
 
@@ -8310,8 +8310,266 @@ cd /root
 ./CyberBackup_18_64-bit.x86_64 --components-list
 ```
 
-Версия 18.5.40801. Подтверждены идентификаторы AcronisCentralizedManagementServer, BackupAndRecoveryAgent, StorageServer, PostgreSqlAgentFeature. Для DATA планируются сервер управления, агент Linux и узел хранения; PostgreSQL-агент предназначен для COD-SRV. Установка пока не запускалась.
+Версия 18.5.40801. Подтверждены идентификаторы AcronisCentralizedManagementServer, BackupAndRecoveryAgent, StorageServer, PostgreSqlAgentFeature. Для DATA планируются сервер управления, агент Linux и узел хранения; PostgreSQL-агент предназначен для COD-SRV. Установка описана в 22.16.
 
 ![data-backup-installer-components](images/module-B/15/data-backup-installer-components.png)
 
 Пароли и токены в репозиторий не помещать. Скриншоты проверенных этапов размещены рядом с соответствующими командами.
+
+### 22.13. Сетевой доступ PostgreSQL
+
+COD-SRV, root. Сохранить конфигурацию:
+
+```bash
+clear
+BACKUP="/root/postgresql-backup-$(date +%F-%H%M%S)"
+mkdir -m 700 "$BACKUP"
+cp -a /var/lib/pgsql/data/{pg_hba.conf,postgresql.conf,postgresql.auto.conf} "$BACKUP/"
+runuser -u postgres -- psql
+```
+
+В psql:
+
+```sql
+ALTER SYSTEM SET listen_addresses = 'localhost,192.168.10.3';
+\q
+```
+
+```bash
+clear
+HBA=/var/lib/pgsql/data/pg_hba.conf
+RULE='host all backup_user 192.168.20.2/32 scram-sha-256'
+grep -qxF "$RULE" "$HBA" || echo "$RULE" >> "$HBA"
+runuser -u postgres -- psql -c "SELECT line_number,error FROM pg_hba_file_rules WHERE error IS NOT NULL;"
+```
+
+При отсутствии ошибок:
+
+```bash
+clear
+systemctl restart postgresql
+systemctl is-active postgresql zabbix_pgsql
+ss -lntp | grep ':5432'
+```
+
+Локальное подключение Zabbix сохранено. Доступ с DATA ограничен его адресом и ролью. Перезапуск кратковременно прерывает работу СУБД.
+
+### 22.14. Клиент и проверка авторизации
+
+DATA, root. Зеркало Яндекса по HTTP возвращало ошибку Wrong method (without TLS). Переход на HTTPS проверен.
+
+```bash
+clear
+cp -a /etc/apt "/root/apt-before-https-$(date +%F-%H%M%S)"
+find /etc/apt -type f -name '*.list' -exec sed -i 's|http://mirror.yandex.ru|https://mirror.yandex.ru|g' {} +
+apt-get update && apt-get install -y postgresql18
+psql --version
+psql -h cod-srv.cod.ssa.prof -p 5432 -U backup_user -d postgres -W
+```
+
+Ввести пароль из задания. В psql:
+
+```sql
+SELECT current_user,current_database(),inet_server_addr(),inet_client_addr();
+\q
+```
+
+Подтверждены backup_user, postgres, 192.168.10.3, 192.168.20.2.
+
+### 22.15. Дополнительные требования внешней СУБД
+
+COD-SRV. Проверить наличие postgresql18-contrib (на стенде уже установлен). Руководство производителя: https://docs.cyberprotect.ru/ru-RU/CyberBackup/18.5/user/installation-in-linux.html
+
+```bash
+clear
+rpm -q postgresql18-contrib
+runuser -u postgres -- psql
+```
+
+```sql
+ALTER ROLE backup_user WITH SUPERUSER;
+ALTER SYSTEM SET max_connections = 200;
+SHOW password_encryption;
+\q
+```
+
+```bash
+clear
+HBA=/var/lib/pgsql/data/pg_hba.conf
+RULE='host all cyberprotect 192.168.20.2/32 scram-sha-256'
+grep -qxF "$RULE" "$HBA" || echo "$RULE" >> "$HBA"
+systemctl restart postgresql
+systemctl is-active postgresql zabbix_pgsql
+runuser -u postgres -- psql -c 'SHOW max_connections;'
+```
+
+Служебную роль cyberprotect создаёт установщик. SUPERUSER предоставлен backup_user для установки; возможность отзыва после завершения пока не проверена.
+
+### 22.16. Установка Кибер Бэкап
+
+DATA, root. Ввод пароля выполнить отдельной командой, не вставлять следующие команды до окончания ввода:
+
+```bash
+clear
+read -rsp "PostgreSQL password: " PG_PASS
+```
+
+Пароль из пункта 15.2. Затем в той же оболочке:
+
+```bash
+echo
+PGPASSWORD="$PG_PASS" psql -h cod-srv.cod.ssa.prof -p 5432 -U backup_user -d postgres -c 'SELECT current_user,current_database();'
+```
+
+При успешной авторизации:
+
+```bash
+clear
+cd /root
+./CyberBackup_18_64-bit.x86_64 \
+--auto \
+--id=AcronisCentralizedManagementServer,BackupAndRecoveryAgent,StorageServer \
+--force-postgres \
+--postgres-host=cod-srv.cod.ssa.prof \
+--postgres-port=5432 \
+--postgres-user=backup_user \
+--postgres-password="$PG_PASS" \
+--web-server-port=9877 \
+--language=ru
+unset PG_PASS
+```
+
+Пароль не записывать в репозиторий; аргументы процесса могут быть доступны локально во время установки. Установлены компоненты 18.5.40801-1. Установщик сообщил об ошибке завершающего обновления сервера управления, однако пакеты, службы, внешняя СУБД и веб-консоль впоследствии проверены. Не удалять установленный продукт только из-за этого сообщения. Функциональное резервное копирование ещё не проверено.
+
+### 22.17–22.19. Проверка компонентов
+
+DATA:
+
+```bash
+clear
+systemctl is-active acronis_asm acronis_ams acronis_monitoring_service acronis_storageserver
+lsmod | grep snapapi
+modinfo snapapi26 | grep -E 'filename|version|vermagic'
+ss -lntp 'sport = :9877'
+systemctl --failed
+```
+
+COD-SRV:
+
+```bash
+clear
+runuser -u postgres -- psql -P pager=off -c '\du' -c '\l'
+runuser -u postgres -- psql -P pager=off -c "SELECT datname,usename,client_addr,state FROM pg_stat_activity WHERE client_addr='192.168.20.2';"
+```
+
+Подтверждены 24 служебные базы с владельцем cyberprotect, подключения DATA и сохранение базы zabbix. snapapi26 2.1.12 загружен для ядра 6.12.120. До настройки TLS браузер предупреждает о штатном сертификате.
+
+### 22.20. Доверенный HTTPS и перенаправление
+
+DATA, root. Создать ключ и CSR с обязательными атрибутами политики существующего УЦ:
+
+```bash
+clear
+mkdir -p -m 700 /root/backup-tls
+cd /root/backup-tls
+umask 077
+openssl req -new -newkey rsa:2048 -nodes -sha256 \
+-keyout data.key -out data.csr \
+-subj '/C=RU/O=PROF/OU=SSA/CN=data.cod.ssa.prof' \
+-addext 'subjectAltName=DNS:data.cod.ssa.prof'
+openssl req -in data.csr -noout -verify -subject
+scp data.csr master@cod-srv.cod.ssa.prof:/home/master/data.csr
+```
+
+COD-SRV, root:
+
+```bash
+clear
+install -m 0644 /home/master/data.csr /etc/openssl/CA/csr/data.csr
+cat > /etc/openssl/CA/data-ext.cnf <<'EOF'
+[ server_cert ]
+basicConstraints = critical, CA:false
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
+[ alt_names ]
+DNS.1 = data.cod.ssa.prof
+EOF
+openssl ca -config /etc/openssl/CA/openssl.cnf \
+-extfile /etc/openssl/CA/data-ext.cnf -extensions server_cert \
+-in /etc/openssl/CA/csr/data.csr -out /etc/openssl/CA/certs/data.crt \
+-days 365 -md sha256 -notext -batch
+openssl verify -CAfile /etc/openssl/CA/certs/ca.crt -purpose sslserver \
+-verify_hostname data.cod.ssa.prof /etc/openssl/CA/certs/data.crt
+install -o master -g master -m 0644 /etc/openssl/CA/certs/data.crt /home/master/data.crt
+install -o master -g master -m 0644 /etc/openssl/CA/certs/ca.crt /home/master/COD-CA.crt
+```
+
+DATA:
+
+```bash
+clear
+cd /root/backup-tls
+scp master@cod-srv.cod.ssa.prof:/home/master/data.crt .
+scp master@cod-srv.cod.ssa.prof:/home/master/COD-CA.crt .
+openssl verify -CAfile COD-CA.crt -purpose sslserver -verify_hostname data.cod.ssa.prof data.crt
+openssl x509 -in data.crt -noout -modulus | sha256sum
+openssl rsa -in data.key -noout -modulus | sha256sum
+```
+
+При совпадении контрольных сумм и результате OK:
+
+```bash
+clear
+GW=/var/lib/Acronis/ApiGateway
+BACKUP="/root/backup-gateway-tls-$(date +%F-%H%M%S)"
+mkdir -m 700 "$BACKUP"
+cp -a "$GW"/{cert.pem,key.pem,api_gateway.json} "$BACKUP/"
+install -o root -g root -m 0600 /root/backup-tls/data.crt "$GW/cert.pem"
+install -o root -g root -m 0600 /root/backup-tls/data.key "$GW/key.pem"
+sed -i 's|"cert_file": "cert.pem"|"cert_file": "/var/lib/Acronis/ApiGateway/cert.pem"|' "$GW/api_gateway.json"
+sed -i 's|"key_file": "key.pem"|"key_file": "/var/lib/Acronis/ApiGateway/key.pem"|' "$GW/api_gateway.json"
+sed -i 's/"auto_redirect": false/"auto_redirect": true/' "$GW/api_gateway.json"
+python3 -m json.tool "$GW/api_gateway.json" >/dev/null && echo "JSON: OK"
+grep -nE 'cert_file|key_file|auto_redirect' "$GW/api_gateway.json"
+```
+
+На стенде перезапуск acronis_asm не восстановил порт 9877, а полная перезагрузка DATA с сохранённой TLS-конфигурацией восстановила веб-консоль. Перед перезагрузкой убедиться, что на NODE отсутствуют активные операции с iSCSI и работающие гости, использующие это хранилище; на DATA нет активных заданий резервного копирования. Затем sync и reboot. Не изменять внешний гипервизор.
+
+На COD-ADMIN:
+
+```bash
+clear
+curl -sS -I --max-time 30 http://data.cod.ssa.prof:9877/
+curl -sS -o /dev/null --max-time 30 -w 'HTTP %{http_code}; TLS verify %{ssl_verify_result}\n' https://data.cod.ssa.prof:9877/
+```
+
+Подтверждены Location: https://data.cod.ssa.prof:9877/, HTTP 302, TLS verify 0 и форма входа Firefox без предупреждения. Проверка выполняется без -k. На NODE после перезагрузки проверить pvesm status и iscsiadm -m session.
+
+### 22.21. Примечания по состоянию DATA
+
+После перезагрузки обнаружены тайм-ауты Swap, DKMS и Postfix, высокая нагрузка CPU. snapapi26 загружен. Для Swap выполнены swapon -a и добавление x-systemd.device-timeout=180s к существующей записи swap в /etc/fstab с сохранением UUID и резервной копией. findmnt --verify без ошибок; автоматическая активация после изменения ещё не проверена. Повторные перезапуски ASM и временная остановка Monitoring Server не помогли и не являются частью решения. Причина высокой нагрузки и тайм-аут DKMS остаются открытыми.
+
+### 22.22. Администратор
+
+DATA, root:
+
+```bash
+clear
+getent passwd admin || useradd -m -s /bin/bash admin
+passwd admin
+id admin
+cp -a /etc/security/acronisagent.conf /root/acronisagent.conf.bak
+grep -qxF admin /etc/security/acronisagent.conf || echo admin >> /etc/security/acronisagent.conf
+cat /etc/security/acronisagent.conf
+```
+
+Пароль из задания. Не добавлять admin в wheel только ради доступа к Кибер Бэкап. Войти в веб-консоль под root, открыть Settings → Accounts → Organization → Add account → Local machine, выбрать admin кнопкой +, роль Administrator, нажать Add. Выйти и войти как admin. Успешный вход подтверждён пользователем стенда 17.12.2026; отдельного снимка консоли после входа пока нет.
+
+### 22.23. Подготовка агента PostgreSQL на COD-SRV
+
+Подтверждены FQDN, PostgreSQL 18.7, contrib, DNS и HTTPS DATA (TLS verify 0). Ядро 6.12.27, заголовки отсутствуют, RAM 1,9 ГиБ, swap 490 МиБ, свободно 14 ГиБ на корневой ФС. До обновления ядра проверить доступность действующих служб и резервные копии; переход на HTTPS-зеркало p11 проверен ранее на DATA. Установка агента ещё не выполнена.
+
+Скриншоты этапов 22.13–22.23 будут связаны с инструкцией после проверки их наличия в репозитории. Не публиковать закрытые ключи, пароли, токены и журналы с идентификаторами сессий.
