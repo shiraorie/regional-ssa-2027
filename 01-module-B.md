@@ -7671,17 +7671,65 @@ tail -n 15 /var/log/zabbix/zabbix_agentd.log
 
 ### 21.14. DATA — установка и конфигурация агента
 
-На DATA (192.168.20.2/24, шлюз 192.168.20.1) проверить связность и DNS, установить zabbix-agent той же командой, что на PUB. Повторить резервное копирование и удаление пяти активных параметров из 21.13, но добавить следующие значения:
+На DATA (192.168.20.2/24, шлюз 192.168.20.1) выполнить от root.
 
-```ini
+**Проверка сети и установка агента:**
+
+```bash
+clear
+hostname -f
+ip -br a
+ip route
+cat /etc/resolv.conf
+ping -c 4 192.168.10.3
+getent hosts cod-srv.cod.ssa.prof
+apt-cache policy zabbix-agent
+apt-get install -y zabbix-agent
+rpm -q zabbix-agent
+/usr/sbin/zabbix_agentd -V
+```
+
+**Настройка агента:**
+
+```bash
+clear
+CONF=/etc/zabbix/zabbix_agentd.conf
+cp -a "$CONF" "$CONF.bak-$(date +%F-%H%M%S)"
+sed -i -E '/^[[:space:]]*(Server|ServerActive|Hostname|ListenIP|ListenPort)=/d' "$CONF"
+cat >> "$CONF" <<'EOF'
+
 Server=192.168.10.3
 ServerActive=192.168.10.3
 Hostname=DATA
 ListenIP=192.168.20.2
 ListenPort=10050
+EOF
+grep -Ev '^[[:space:]]*(#|$)' "$CONF"
 ```
 
-Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить через zabbix_get по data.cod.ssa.prof. Создать DATA в Zabbix: DNS data.cod.ssa.prof, IP 192.168.20.2, Connect to DNS, port 10050, Linux by Zabbix agent. На исходном снимке Linux servers; итоговая группа Servers назначена на этапе 21.17. Агент отвечает.
+**Запуск и проверка агента:**
+
+```bash
+clear
+systemctl enable --now zabbix_agentd
+systemctl restart zabbix_agentd
+systemctl status zabbix_agentd --no-pager -l
+ss -lnt | grep ':10050'
+tail -n 15 /var/log/zabbix/zabbix_agentd.log
+```
+
+**На COD-SRV — удалённая проверка:**
+
+```bash
+clear
+zabbix_get -s data.cod.ssa.prof -p 10050 -k agent.ping
+zabbix_get -s data.cod.ssa.prof -p 10050 -k agent.version
+zabbix_get -s data.cod.ssa.prof -p 10050 -k system.hostname
+```
+
+До регистрации узла в Zabbix сообщение host not found для активных проверок допустимо. После создания узла проверить доступность агента и поступление данных.
+
+Создать DATA в Zabbix: DNS data.cod.ssa.prof, IP 192.168.20.2, Connect to DNS, port 10050, Linux by Zabbix agent. На исходном снимке Linux servers; итоговая группа Servers назначена на этапе 21.17. Агент отвечает.
 
 ![data-zabbix-network-before](images/module-B/14/data-zabbix-network-before.png)
 
@@ -7703,17 +7751,65 @@ ListenPort=10050
 
 ### 21.15. NODE — установка и конфигурация агента
 
-На NODE (192.168.10.4/24 на vmbr0) установить zabbix-agent. При Permission denied чтения конфигурации перейти в root; не изменять права файла ради чтения. Ошибочно скопированные параметры DATA исправлены. Повторить резервное копирование и замену параметров из 21.13:
+На NODE (192.168.10.4/24 на vmbr0) выполнить от root. При отказе в доступе к конфигурации перейти в root; права файла не изменять.
 
-```ini
+**Проверка сети и установка агента:**
+
+```bash
+clear
+hostname -f
+ip -br a
+ip route
+cat /etc/resolv.conf
+ping -c 4 192.168.10.3
+getent hosts cod-srv.cod.ssa.prof
+apt-cache policy zabbix-agent
+apt-get install -y zabbix-agent
+rpm -q zabbix-agent
+/usr/sbin/zabbix_agentd -V
+```
+
+**Настройка агента:**
+
+```bash
+clear
+CONF=/etc/zabbix/zabbix_agentd.conf
+cp -a "$CONF" "$CONF.bak-$(date +%F-%H%M%S)"
+sed -i -E '/^[[:space:]]*(Server|ServerActive|Hostname|ListenIP|ListenPort)=/d' "$CONF"
+cat >> "$CONF" <<'EOF'
+
 Server=192.168.10.3
 ServerActive=192.168.10.3
 Hostname=NODE
 ListenIP=192.168.10.4
 ListenPort=10050
+EOF
+grep -Ev '^[[:space:]]*(#|$)' "$CONF"
 ```
 
-Запустить и проверить zabbix_agentd как в 21.13. На COD-SRV проверить zabbix_get по node.cod.ssa.prof. Создать NODE в Zabbix: DNS node.cod.ssa.prof, IP 192.168.10.4, Connect to DNS, port 10050, Linux by Zabbix agent. На исходном снимке Linux servers; группа Hypervisors назначена на этапе 21.17. Требуется дополнительный шаблон Proxmox VE by HTTP с рабочей авторизацией API. Дополнительный этап выполнен, см. 21.18–21.23.
+**Запуск и проверка агента:**
+
+```bash
+clear
+systemctl enable --now zabbix_agentd
+systemctl restart zabbix_agentd
+systemctl status zabbix_agentd --no-pager -l
+ss -lnt | grep ':10050'
+tail -n 15 /var/log/zabbix/zabbix_agentd.log
+```
+
+**На COD-SRV — удалённая проверка:**
+
+```bash
+clear
+zabbix_get -s node.cod.ssa.prof -p 10050 -k agent.ping
+zabbix_get -s node.cod.ssa.prof -p 10050 -k agent.version
+zabbix_get -s node.cod.ssa.prof -p 10050 -k system.hostname
+```
+
+До регистрации узла в Zabbix сообщение host not found для активных проверок допустимо. После создания узла проверить доступность агента и поступление данных.
+
+Создать NODE в Zabbix: DNS node.cod.ssa.prof, IP 192.168.10.4, Connect to DNS, port 10050, Linux by Zabbix agent. На исходном снимке Linux servers; группа Hypervisors назначена на этапе 21.17. Требуется дополнительный шаблон Proxmox VE by HTTP с рабочей авторизацией API. Дополнительный этап выполнен, см. 21.18–21.23.
 
 ![node-zabbix-agent-installed](images/module-B/14/node-zabbix-agent-installed.png)
 
