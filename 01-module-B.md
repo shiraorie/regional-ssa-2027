@@ -8229,7 +8229,7 @@ grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 
 На DATA устанавливаем сервер управления, агент Linux и узел хранения; PostgreSQL находится на COD-SRV. Используется версия 18.5.40801. [Инструкция разработчика](https://edunet.au-team.ru/mod/page/view.php?id=1486) — дополнительный источник; внешняя СУБД предусмотрена конкурсным заданием.
 
-**Статус:** сервер управления, внешняя БД, доверенный HTTPS, административная авторизация и установка агента Linux/PostgreSQL на COD-SRV подтверждены. Регистрация COD-SRV подтверждена. Агент PUB, хранилище и фактическое резервное копирование ещё не подтверждены.
+**Статус:** сервер управления, внешняя БД, доверенный HTTPS, административная авторизация и установка агента Linux/PostgreSQL на COD-SRV подтверждены. Регистрация COD-SRV подтверждена. Linux-агент PUB установлен. Регистрация PUB, хранилище и фактическое резервное копирование ещё не подтверждены.
 
 ### 22.1–22.9. Подготовка DATA
 
@@ -8601,4 +8601,88 @@ unset TOKEN
 
 ![DATA и COD-SRV зарегистрированы](images/module-B/15/cod-srv-backup-agent-web-online.png)
 
-Установка агента PostgreSQL и регистрация COD-SRV подтверждены. Агент PUB, управляемое хранилище и фактическое резервное копирование GitFlic — следующие шаги.
+Установка агента PostgreSQL и регистрация COD-SRV подтверждены.
+
+### 22.25. Подготовка PUB
+
+На PUB от root скопировать установщик:
+
+```bash
+clear
+scp master@data.cod.ssa.prof:/home/master/CyberBackup_18_64-bit.x86_64 /root/
+chmod +x /root/CyberBackup_18_64-bit.x86_64
+uname -r
+```
+
+На проверенном PUB ядро 6.12.27-6.12-alt1, как на COD-SRV. Для этого ядра используем уже проверенные RPM из 22.23. Для другого ядра подобрать соответствующие заголовки.
+
+На COD-SRV от root:
+
+```bash
+clear
+mkdir -p /home/master/kernel-headers
+cp /root/kernel-headers/kernel-headers-6.12-6.12.27-alt1.x86_64.rpm /root/kernel-headers/kernel-headers-modules-6.12-6.12.27-alt1.x86_64.rpm /home/master/kernel-headers/
+chown -R master:master /home/master/kernel-headers
+```
+
+На PUB:
+
+```bash
+clear
+mkdir -p /root/kernel-headers
+cd /root/kernel-headers
+scp master@cod-srv.cod.ssa.prof:/home/master/kernel-headers/*.rpm .
+rpm -K *.rpm
+```
+
+При отсутствии ключа выполнить импорт из доверенного набора ALT Linux как в 22.23 и повторить проверку подписей. Только после успешной проверки:
+
+```bash
+clear
+cd /root/kernel-headers
+rpm -ivh --oldpackage kernel-headers-6.12-6.12.27-alt1.x86_64.rpm kernel-headers-modules-6.12-6.12.27-alt1.x86_64.rpm
+apt-get update
+apt-get install -y gcc13 make dkms
+```
+
+Если gcc-13 работает, а gcc сообщает об отсутствии x86_64-alt-linux-gcc, восстановить отсутствующую ссылку как на COD-SRV:
+
+```bash
+clear
+if [ -x /usr/bin/x86_64-alt-linux-gcc-13 ] && [ ! -e /usr/bin/x86_64-alt-linux-gcc ]; then
+    ln -sfn x86_64-alt-linux-gcc-13 /usr/bin/x86_64-alt-linux-gcc
+fi
+uname -r
+gcc --version
+ls -ld /lib/modules/$(uname -r)/build/
+rpm -qa | grep -E '^kernel-headers'
+```
+
+![Готовность ядра и GCC на PUB](images/module-B/15/pub-backup-kernel-ready.png)
+
+### 22.26. Установка Linux-агента на PUB
+
+```bash
+clear
+/root/CyberBackup_18_64-bit.x86_64 \
+-a \
+-i BackupAndRecoveryAgent \
+--skip-registration
+```
+
+Установщик успешно завершил установку модулей snapapi26 и file_protector. Предупреждение о незарегистрированном агенте при --skip-registration ожидаемо.
+
+![Установка агента на PUB](images/module-B/15/pub-backup-agent-installed.png)
+
+```bash
+clear
+lsmod | grep -E 'snapapi|file_protector'
+modinfo snapapi26 | grep -E 'filename|version|vermagic'
+systemctl is-active acronis_mms
+```
+
+Подтверждены загруженный snapapi26 версии 2.1.12 для ядра 6.12.27-6.12-alt1 и активная acronis_mms. Установка file_protector подтверждена установщиком; его загрузка отдельно не подтверждена.
+
+![Проверка агента PUB](images/module-B/15/pub-backup-agent-services.png)
+
+Регистрация PUB, создание Storage и выполнение плана GitFlic — следующие шаги.
