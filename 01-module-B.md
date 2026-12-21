@@ -8229,7 +8229,7 @@ grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 
 На DATA устанавливаем сервер управления, агент Linux и узел хранения; PostgreSQL находится на COD-SRV. Используется версия 18.5.40801. [Инструкция разработчика](https://edunet.au-team.ru/mod/page/view.php?id=1486) — дополнительный источник; внешняя СУБД предусмотрена конкурсным заданием.
 
-**Статус:** сервер управления, внешняя БД, доверенный HTTPS, административная авторизация и установка агента Linux/PostgreSQL на COD-SRV подтверждены. Регистрация COD-SRV подтверждена. Linux-агент PUB установлен. Регистрация PUB подтверждена. Хранилище и фактическое резервное копирование ещё не подтверждены.
+**Статус:** сервер управления, внешняя БД, доверенный HTTPS, административная авторизация и установка агента Linux/PostgreSQL на COD-SRV подтверждены. Регистрация COD-SRV подтверждена. Linux-агент PUB установлен. Регистрация PUB подтверждена. Управляемое хранилище Storage создано. Фактическое резервное копирование ещё не подтверждено.
 
 ### 22.1–22.9. Подготовка DATA
 
@@ -8473,6 +8473,40 @@ python3 -m json.tool "$GW/api_gateway.json" >/dev/null && echo "JSON: OK"
 grep -nE 'cert_file|key_file|auto_redirect' "$GW/api_gateway.json"
 ```
 
+**Обязательное дополнение: доверие к УЦ внутри Кибер Бэкап.** На DATA от root, после проверки сертификата и до начала работы с хранилищем, добавить корневой сертификат существующего УЦ и в системное хранилище, и в собственный набор CA Кибер Бэкап. Без этого ASN не мог получать задачи TaskManager (SSL unable to get local issuer certificate, queue-timeout-expired, HTTP 417). [База знаний производителя](https://kb.cyberprotect.ru/articles/ssl-signed-problem).
+
+```bash
+clear
+openssl verify -CAfile /root/backup-tls/COD-CA.crt /root/backup-tls/data.crt
+install -m 0644 /root/backup-tls/COD-CA.crt /etc/pki/ca-trust/source/anchors/COD-CA.crt
+update-ca-trust
+```
+
+![Добавление УЦ в ALT Linux](images/module-B/15/data-backup-system-ca-trust.png)
+
+```bash
+clear
+BUNDLE=/var/lib/Acronis/CurlCaCertificates/cert_bundle.pem
+cp -a "$BUNDLE" "$BUNDLE.bak.$(date +%F-%H%M%S)"
+if ! openssl verify -CAfile "$BUNDLE" /root/backup-tls/data.crt; then
+    printf '\n' >> "$BUNDLE"
+    cat /root/backup-tls/COD-CA.crt >> "$BUNDLE"
+fi
+openssl verify -CAfile "$BUNDLE" /root/backup-tls/data.crt
+```
+
+Ожидается OK. Использовать корневой сертификат доверенного УЦ, а не закрытый ключ и не отключение проверки TLS. Если добавление выполнено после запуска служб, при отсутствии активных заданий перезапустить узел хранения:
+
+```bash
+clear
+systemctl restart acronis_storageserver
+systemctl is-active acronis_storageserver
+```
+
+![Проверка доверия в Кибер Бэкап](images/module-B/15/data-backup-ca-trust.png)
+
+После добавления CA и перезапуска узла хранения успешно создан Storage (22.28). Отдельно проверить внутреннее доверие к этому же УЦ на агентах PUB и COD-SRV.
+
 На проверенном стенде для применения TLS выполнена полная перезагрузка DATA. Перед перезагрузкой убедиться, что на NODE отсутствуют активные операции с iSCSI и работающие гости, использующие это хранилище; на DATA нет активных заданий резервного копирования. Затем sync и reboot. Не изменять внешний гипервизор.
 
 ![Проверка сертификата](images/module-B/15/cod-srv-backup-certificate-verify.png)
@@ -8712,4 +8746,39 @@ unset TOKEN
 
 ![Все три сервера в веб-консоли](images/module-B/15/backup-all-agents-registered.png)
 
-Следующие шаги: создание управляемого Storage и выполнение плана GitFlic.
+### 22.28. Создание управляемого хранилища Storage
+
+На DATA от root:
+
+```bash
+clear
+mkdir -p /srv/public/backups
+ls -ld /srv/public/backups
+df -hT /srv/public/backups
+systemctl is-active acronis_storageserver
+```
+
+На проверенном стенде каталог находится на системном ext4, свободно около 7 ГБ. Не изменять RAID/iSCSI, предназначенный для NODE. Не устанавливать права 777. Учитывать, что /srv/public используется FTP: исключить несанкционированное чтение резервных копий согласно требованиям задания.
+
+![Каталог для резервных копий](images/module-B/15/data-backup-storage-directory.png)
+
+В веб-консоли **Настройки → Узлы хранения** убедиться, что зарегистрирован data.cod.ssa.prof (192.168.20.2).
+
+![Зарегистрированный узел хранения](images/module-B/15/backup-storage-node-registered.png)
+
+Выбрать узел → **Добавить хранилище** (не «Добавить узел хранения»), либо открыть **Хранилища резервных копий → Добавить хранилище → Узел хранения**.
+
+| Поле | Значение |
+|---|---|
+| Имя | Storage |
+| Узел хранения | data.cod.ssa.prof |
+| Адрес | data.cod.ssa.prof |
+| Путь (через Обзор) | /srv/public/backups/ |
+| Дедупликация | Выкл. |
+| Защита паролем | Выкл. |
+
+Нажать «Добавить». Убедиться, что в списке хранилищ отображается Storage типа «Узел хранения» с заданным путём. На стенде подтверждено 6,89 ГБ свободного пространства и 0 байт занято до первого резервного копирования.
+
+![Созданное управляемое Storage](images/module-B/15/backup-storage-created.png)
+
+Если форма возвращается без создания, проверить прежде всего доверие к УЦ по 22.20, а не переустанавливать продукт. Следующий шаг — подготовка и выполнение плана GitFlic. Фактическое резервное копирование пока не подтверждено.
