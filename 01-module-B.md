@@ -8227,51 +8227,22 @@ grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 
 ## Этап 22. Кибер Бэкап 18.5 (задание 15)
 
-Статус: установка компонентов, внешняя PostgreSQL, доверенный HTTPS и вход admin подтверждены. Агенты и резервное копирование ещё не проверены. Используется инструкция разработчика [EduNet, раздел 15](https://edunet.au-team.ru/mod/page/view.php?id=1486) как дополнительный источник; параметры внешней СУБД подтверждены справкой установщика.
+На DATA устанавливаем сервер управления, агент Linux и узел хранения; PostgreSQL находится на COD-SRV. Используется версия 18.5.40801. [Инструкция разработчика](https://edunet.au-team.ru/mod/page/view.php?id=1486) — дополнительный источник; внешняя СУБД предусмотрена конкурсным заданием.
 
-### 22.1–22.3. Проверка DATA
+**Статус:** сервер управления, внешняя БД, доверенный HTTPS, административная авторизация и установка агента Linux/PostgreSQL на COD-SRV подтверждены. Регистрация COD-SRV, агент PUB, хранилище и фактическое резервное копирование ещё не подтверждены.
 
-На DATA от root:
+### 22.1–22.9. Подготовка DATA
+
+На DATA от root. Если имя уже корректно, не менять его. IP сверить с фактической адресацией.
 
 ```bash
 clear
 hostname -f
 uname -r
 ip -br a
-free -h
-df -h
-lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
 ```
 
-![data-backup-environment](images/module-B/15/data-backup-environment.png)
-
-![data-backup-addons-check](images/module-B/15/data-backup-addons-check.png)
-
-### 22.4. Имя DATA (только если необходимо)
-
-На проверенном стенде IP 192.168.20.2/24, FQDN data.cod.ssa.prof. Если имя уже корректно, пропустить изменение. Сохранить прочие записи hosts и использовать фактический IP.
-
-```bash
-clear
-hostnamectl set-hostname data.cod.ssa.prof
-nano /etc/hosts
-```
-
-Добавить или исправить строку (IP сверить):
-
-```text
-192.168.20.2 data.cod.ssa.prof data
-```
-
-```bash
-clear
-hostname -f
-getent hosts data.cod.ssa.prof
-```
-
-![data-backup-fqdn-after](images/module-B/15/data-backup-fqdn-after.png)
-
-### 22.5. Зависимости установщика
+При необходимости установить имя `data.cod.ssa.prof` и исправить соответствующую запись в `/etc/hosts`, сохранив остальные записи.
 
 ```bash
 clear
@@ -8279,227 +8250,94 @@ apt-get update
 apt-get install -y kernel-source-6.12 kernel-headers-modules-6.12 gcc make kmod-sign mokutil fonts-ttf-ms fonts-ttf-liberation fonts-ttf-dejavu fonts-ttf-PTAstra fonts-ttf-paratype-pt-*
 ```
 
-![data-backup-dependencies-install](images/module-B/15/data-backup-dependencies-install.png)
-
-### 22.6–22.7. Согласование ядра и заголовков
-
-Если версии загруженного ядра и заголовков не совпадают, выполнить:
-
-```bash
-clear
-update-kernel -y
-```
-
-Перезагрузить DATA только при отсутствии работающих гостей и активных операций с iSCSI на NODE. Полный dist-upgrade не потребовался. На стенде переход с 6.12.27 на 6.12.120 выполнен успешно.
+Если заголовки не совпадают с ядром, на DATA проверен `update-kernel -y` с последующей перезагрузкой. Перед перезагрузкой убедиться, что на NODE нет работающих гостей или активных операций, использующих iSCSI. После запуска проверить `pvesm status` и `iscsiadm -m session` на NODE.
 
 ```bash
 clear
 uname -r
 rpm -q kernel-headers-modules-6.12
-ls -ld /lib/modules/$(uname -r)/build
-systemctl is-active target vsftpd chronyd zabbix_agentd
-cat /proc/mdstat
-targetcli ls
-ss -lntp | grep -E ':3260|:10050'
-systemctl --failed
+ls -ld /lib/modules/$(uname -r)/build/
 ```
 
-При настройке iSCSI использовать тайм-аут из 16.14. После перезагрузки DATA на NODE проверить:
+![Совпадение ядра и заголовков](images/module-B/15/data-backup-postreboot-check.png)
+
+Установщик с addons.iso (устройство /dev/sr0 сверить):
 
 ```bash
 clear
-pvesm status
-iscsiadm -m session
-pvs
-vgs
-lvs
-```
-
-Автоматическое восстановление подтверждено 14.12.2026. Служба агента ALT называется zabbix_agentd, не zabbix-agent. Имена физических дисков RAID после перезагрузки могут меняться; массив не пересоздавать.
-
-![data-backup-kernel-update](images/module-B/15/data-backup-kernel-update.png)
-
-![data-backup-postreboot-check](images/module-B/15/data-backup-postreboot-check.png)
-
-![data-services-final-reboot-check](images/module-B/15/data-services-final-reboot-check.png)
-
-![node-iscsi-after-data-reboot](images/module-B/10/node-iscsi-after-data-reboot.png)
-
-### 22.8–22.9. Подготовка установщика
-
-```bash
-clear
-lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
 mkdir -p /mnt/addons
-# На проверенном стенде addons.iso — /dev/sr0; на другом сверить устройство.
 mount -o ro /dev/sr0 /mnt/addons
-ls -lh /mnt/addons
 cp /mnt/addons/CyberBackup_18_64-bit.x86_64 /root/
 umount /mnt/addons
 chmod +x /root/CyberBackup_18_64-bit.x86_64
-cd /root
-./CyberBackup_18_64-bit.x86_64 --help
+ls -lh /root/CyberBackup_18_64-bit.x86_64
 ```
 
-Подтверждены параметры --force-postgres, --postgres-user, --postgres-password, --postgres-host, --postgres-port и --web-server-port.
+![Установщик](images/module-B/15/data-backup-installer-ready.png)
 
-![data-backup-addons-mounted](images/module-B/15/data-backup-addons-mounted.png)
+### 22.10–22.15. Внешняя PostgreSQL
 
-![data-backup-installer-ready](images/module-B/15/data-backup-installer-ready.png)
-
-![data-backup-installer-help](images/module-B/15/data-backup-installer-help.png)
-
-### 22.10. PostgreSQL: создание роли
-
-На COD-SRV от root. PostgreSQL уже установлен для Zabbix, повторно не инициализировать. На ALT использовать runuser, не su - postgres.
-
-```bash
-clear
-runuser -u postgres -- psql -P pager=off -c '\du' -c '\l' -c 'SHOW hba_file;' -c 'SHOW config_file;' -c 'SHOW listen_addresses;' -c 'SHOW port;'
-```
-
-При запросе ввести существующий пароль postgres. Подтверждены PostgreSQL 18.7, база zabbix, порт 5432, listen_addresses localhost.
-
-```bash
-clear
-runuser -u postgres -- psql
-```
-
-В psql (только если роль ещё не существует):
-
-```sql
-CREATE ROLE backup_user WITH LOGIN CREATEDB;
-\password backup_user
-\du backup_user
-\q
-```
-
-Ввести пароль из пункта 15.2 конкурсного задания дважды. Первоначально роль создана с CREATEDB; перед установкой добавлено SUPERUSER согласно требованиям установщика (см. 22.15). Базы создаёт установщик.
-
-![cod-srv-backup-postgresql-before](images/module-B/15/cod-srv-backup-postgresql-before.png)
-
-![cod-srv-backup-postgresql-user](images/module-B/15/cod-srv-backup-postgresql-user.png)
-
-### 22.11. Проверка сетевых настроек PostgreSQL
-
-На COD-SRV:
-
-```bash
-clear
-grep -Ev '^[[:space:]]*#|^[[:space:]]*$' /var/lib/pgsql/data/pg_hba.conf
-grep -nE '^[[:space:]]*(listen_addresses|port)[[:space:]]*=' /var/lib/pgsql/data/postgresql.conf
-systemctl list-units --type=service --all --no-pager | grep -i postgres
-```
-
-Подтверждено: локальные правила SCRAM-SHA-256, postgresql.service и zabbix_pgsql.service активны. Явные активные строки listen_addresses и port в основном файле не найдены; фактические значения получены через SHOW. Следующий шаг — открыть прослушивание на IP COD-SRV 192.168.10.3, сохранив localhost, и разрешить доступ backup_user с DATA 192.168.20.2/32. Настройка выполнена в 22.13.
-
-![cod-srv-backup-postgresql-hba-before](images/module-B/15/cod-srv-backup-postgresql-hba-before.png)
-
-### 22.12. Проверка компонентов
-
-На DATA:
-
-```bash
-clear
-cd /root
-./CyberBackup_18_64-bit.x86_64 --version
-./CyberBackup_18_64-bit.x86_64 --components-list
-```
-
-Версия 18.5.40801. Подтверждены идентификаторы AcronisCentralizedManagementServer, BackupAndRecoveryAgent, StorageServer, PostgreSqlAgentFeature. Для DATA планируются сервер управления, агент Linux и узел хранения; PostgreSQL-агент предназначен для COD-SRV. Установка описана в 22.16.
-
-![data-backup-installer-components](images/module-B/15/data-backup-installer-components.png)
-
-Пароли и токены в репозиторий не помещать. Скриншоты проверенных этапов размещены рядом с соответствующими командами.
-
-### 22.13. Сетевой доступ PostgreSQL
-
-COD-SRV, root. Сохранить конфигурацию:
+На COD-SRV от root. PostgreSQL 18 уже используется Zabbix, не переинициализировать. Сохранить настройки перед изменением.
 
 ```bash
 clear
 BACKUP="/root/postgresql-backup-$(date +%F-%H%M%S)"
 mkdir -m 700 "$BACKUP"
 cp -a /var/lib/pgsql/data/{pg_hba.conf,postgresql.conf,postgresql.auto.conf} "$BACKUP/"
+rpm -q postgresql18-contrib
 runuser -u postgres -- psql
 ```
 
-В psql:
+Если contrib отсутствует, установить `postgresql18-contrib`. В psql создать роль (если её ещё нет), пароль взять из задания. SUPERUSER и max_connections=200 — требования установки внешней СУБД; возможность отзыва SUPERUSER после установки не проверена.
 
 ```sql
+CREATE ROLE backup_user WITH LOGIN CREATEDB;
+\password backup_user
+ALTER ROLE backup_user WITH SUPERUSER;
 ALTER SYSTEM SET listen_addresses = 'localhost,192.168.10.3';
+ALTER SYSTEM SET max_connections = 200;
 \q
 ```
+
+![Роль backup_user](images/module-B/15/cod-srv-backup-postgresql-privileges.png)
 
 ```bash
 clear
 HBA=/var/lib/pgsql/data/pg_hba.conf
-RULE='host all backup_user 192.168.20.2/32 scram-sha-256'
-grep -qxF "$RULE" "$HBA" || echo "$RULE" >> "$HBA"
+for ROLE in backup_user cyberprotect; do
+    RULE="host all $ROLE 192.168.20.2/32 scram-sha-256"
+    grep -qxF "$RULE" "$HBA" || echo "$RULE" >> "$HBA"
+done
 runuser -u postgres -- psql -c "SELECT line_number,error FROM pg_hba_file_rules WHERE error IS NOT NULL;"
 ```
 
-При отсутствии ошибок:
+При отсутствии ошибок перезапустить PostgreSQL (кратковременный перерыв Zabbix). Служебную роль cyberprotect создаёт установщик.
 
 ```bash
 clear
 systemctl restart postgresql
 systemctl is-active postgresql zabbix_pgsql
 ss -lntp | grep ':5432'
+runuser -u postgres -- psql -c 'SHOW max_connections;'
 ```
 
-Локальное подключение Zabbix сохранено. Доступ с DATA ограничен его адресом и ролью. Перезапуск кратковременно прерывает работу СУБД.
+![Прослушивание PostgreSQL и работа Zabbix](images/module-B/15/cod-srv-backup-postgresql-network-check.png)
 
-### 22.14. Клиент и проверка авторизации
-
-DATA, root. Зеркало Яндекса по HTTP возвращало ошибку Wrong method (without TLS). Переход на HTTPS проверен.
+DATA, root. Если зеркало p11 не работает, исправить его URL, сохранив ветку и проверку подписей. Установить клиент и проверить соединение.
 
 ```bash
 clear
-cp -a /etc/apt "/root/apt-before-https-$(date +%F-%H%M%S)"
-find /etc/apt -type f -name '*.list' -exec sed -i 's|http://mirror.yandex.ru|https://mirror.yandex.ru|g' {} +
-apt-get update && apt-get install -y postgresql18
-psql --version
+apt-get update
+apt-get install -y postgresql18
 psql -h cod-srv.cod.ssa.prof -p 5432 -U backup_user -d postgres -W
 ```
-
-Ввести пароль из задания. В psql:
 
 ```sql
 SELECT current_user,current_database(),inet_server_addr(),inet_client_addr();
 \q
 ```
 
-Подтверждены backup_user, postgres, 192.168.10.3, 192.168.20.2.
-
-### 22.15. Дополнительные требования внешней СУБД
-
-COD-SRV. Проверить наличие postgresql18-contrib (на стенде уже установлен). Руководство производителя: https://docs.cyberprotect.ru/ru-RU/CyberBackup/18.5/user/installation-in-linux.html
-
-```bash
-clear
-rpm -q postgresql18-contrib
-runuser -u postgres -- psql
-```
-
-```sql
-ALTER ROLE backup_user WITH SUPERUSER;
-ALTER SYSTEM SET max_connections = 200;
-SHOW password_encryption;
-\q
-```
-
-```bash
-clear
-HBA=/var/lib/pgsql/data/pg_hba.conf
-RULE='host all cyberprotect 192.168.20.2/32 scram-sha-256'
-grep -qxF "$RULE" "$HBA" || echo "$RULE" >> "$HBA"
-systemctl restart postgresql
-systemctl is-active postgresql zabbix_pgsql
-runuser -u postgres -- psql -c 'SHOW max_connections;'
-```
-
-Служебную роль cyberprotect создаёт установщик. SUPERUSER предоставлен backup_user для установки; возможность отзыва после завершения пока не проверена.
+![Авторизация в PostgreSQL](images/module-B/15/data-backup-postgresql-auth-check.png)
 
 ### 22.16. Установка Кибер Бэкап
 
@@ -8537,7 +8375,7 @@ unset PG_PASS
 
 Пароль не записывать в репозиторий; аргументы процесса могут быть доступны локально во время установки. Установлены компоненты 18.5.40801-1. Установщик сообщил об ошибке завершающего обновления сервера управления, однако пакеты, службы, внешняя СУБД и веб-консоль впоследствии проверены. Не удалять установленный продукт только из-за этого сообщения. Функциональное резервное копирование ещё не проверено.
 
-### 22.17–22.19. Проверка компонентов
+### 22.17–22.19. Итог установки
 
 DATA:
 
@@ -8547,7 +8385,6 @@ systemctl is-active acronis_asm acronis_ams acronis_monitoring_service acronis_s
 lsmod | grep snapapi
 modinfo snapapi26 | grep -E 'filename|version|vermagic'
 ss -lntp 'sport = :9877'
-systemctl --failed
 ```
 
 COD-SRV:
@@ -8559,6 +8396,10 @@ runuser -u postgres -- psql -P pager=off -c "SELECT datname,usename,client_addr,
 ```
 
 Подтверждены 24 служебные базы с владельцем cyberprotect, подключения DATA и сохранение базы zabbix. snapapi26 2.1.12 загружен для ядра 6.12.120. До настройки TLS браузер предупреждает о штатном сертификате.
+
+![Компоненты и службы](images/module-B/15/data-backup-services-check.png)
+
+![Базы и подключения DATA](images/module-B/15/cod-srv-backup-db-connections.png)
 
 ### 22.20. Доверенный HTTPS и перенаправление
 
@@ -8632,7 +8473,11 @@ python3 -m json.tool "$GW/api_gateway.json" >/dev/null && echo "JSON: OK"
 grep -nE 'cert_file|key_file|auto_redirect' "$GW/api_gateway.json"
 ```
 
-На стенде перезапуск acronis_asm не восстановил порт 9877, а полная перезагрузка DATA с сохранённой TLS-конфигурацией восстановила веб-консоль. Перед перезагрузкой убедиться, что на NODE отсутствуют активные операции с iSCSI и работающие гости, использующие это хранилище; на DATA нет активных заданий резервного копирования. Затем sync и reboot. Не изменять внешний гипервизор.
+На проверенном стенде для применения TLS выполнена полная перезагрузка DATA. Перед перезагрузкой убедиться, что на NODE отсутствуют активные операции с iSCSI и работающие гости, использующие это хранилище; на DATA нет активных заданий резервного копирования. Затем sync и reboot. Не изменять внешний гипервизор.
+
+![Проверка сертификата](images/module-B/15/cod-srv-backup-certificate-verify.png)
+
+![Установка сертификата](images/module-B/15/data-backup-certificate-installed.png)
 
 На COD-ADMIN:
 
@@ -8644,9 +8489,9 @@ curl -sS -o /dev/null --max-time 30 -w 'HTTP %{http_code}; TLS verify %{ssl_veri
 
 Подтверждены Location: https://data.cod.ssa.prof:9877/, HTTP 302, TLS verify 0 и форма входа Firefox без предупреждения. Проверка выполняется без -k. На NODE после перезагрузки проверить pvesm status и iscsiadm -m session.
 
-### 22.21. Примечания по состоянию DATA
+![Доверенный HTTPS и HTTP-редирект](images/module-B/15/cod-admin-backup-https-redirect-check.png)
 
-После перезагрузки обнаружены тайм-ауты Swap, DKMS и Postfix, высокая нагрузка CPU. snapapi26 загружен. Для Swap выполнены swapon -a и добавление x-systemd.device-timeout=180s к существующей записи swap в /etc/fstab с сохранением UUID и резервной копией. findmnt --verify без ошибок; автоматическая активация после изменения ещё не проверена. Повторные перезапуски ASM и временная остановка Monitoring Server не помогли и не являются частью решения. Причина высокой нагрузки и тайм-аут DKMS остаются открытыми.
+![Форма входа по HTTPS](images/module-B/15/cod-admin-backup-https-final.png)
 
 ### 22.22. Администратор
 
@@ -8664,8 +8509,71 @@ cat /etc/security/acronisagent.conf
 
 Пароль из задания. Не добавлять admin в wheel только ради доступа к Кибер Бэкап. Войти в веб-консоль под root, открыть Settings → Accounts → Organization → Add account → Local machine, выбрать admin кнопкой +, роль Administrator, нажать Add. Выйти и войти как admin. Успешный вход подтверждён пользователем стенда 17.12.2026; отдельного снимка консоли после входа пока нет.
 
-### 22.23. Подготовка агента PostgreSQL на COD-SRV
+![Разрешение входа admin](images/module-B/15/data-backup-admin-pam-config.png)
 
-Подтверждены FQDN, PostgreSQL 18.7, contrib, DNS и HTTPS DATA (TLS verify 0). Ядро 6.12.27, заголовки отсутствуют, RAM 1,9 ГиБ, swap 490 МиБ, свободно 14 ГиБ на корневой ФС. До обновления ядра проверить доступность действующих служб и резервные копии; переход на HTTPS-зеркало p11 проверен ранее на DATA. Установка агента ещё не выполнена.
+![Роль администратора в консоли](images/module-B/15/cod-admin-backup-admin-role.png)
 
-Скриншоты этапов 22.13–22.23 будут связаны с инструкцией после проверки их наличия в репозитории. Не публиковать закрытые ключи, пароли, токены и журналы с идентификаторами сессий.
+### 22.23. Агент PostgreSQL на COD-SRV
+
+На COD-SRV от root. Установщик уже доступен на DATA в /home/master; при необходимости сначала поместить туда копию с правом чтения для master.
+
+```bash
+clear
+scp master@data.cod.ssa.prof:/home/master/CyberBackup_18_64-bit.x86_64 /root/
+chmod +x /root/CyberBackup_18_64-bit.x86_64
+uname -r
+ls -ld /lib/modules/$(uname -r)/build/
+```
+
+На проверенном COD-SRV сохранено ядро 6.12.27-6.12-alt1. Актуальные заголовки p11 не подходили; установлены соответствующие этому ядру подписанные RPM из архива ALT. Если ядро другое и заголовки уже совпадают, этот блок пропустить; не копировать версии вслепую.
+
+```bash
+clear
+mkdir -p /root/kernel-headers
+cd /root/kernel-headers
+URL=http://ftp.altlinux.org/pub/distributions/archive/p11/date/2025/05/28/files/x86_64/RPMS
+wget -c -T 120 -t 20 "$URL/kernel-headers-6.12-6.12.27-alt1.x86_64.rpm"
+wget -c -T 120 -t 20 "$URL/kernel-headers-modules-6.12-6.12.27-alt1.x86_64.rpm"
+rpm -K *.rpm
+```
+
+Если отсутствует ключ 925e1ff4, импортировать его из установленного доверенного набора ALT Linux:
+
+```bash
+clear
+gpg --homedir /usr/lib/alt-gpgkeys --armor --export 925e1ff4 > /root/alt-p11-key.asc
+if test -s /root/alt-p11-key.asc; then
+    rpm --import /root/alt-p11-key.asc
+    rpm -K *.rpm
+fi
+```
+
+Только при успешной проверке обеих подписей:
+
+```bash
+clear
+cd /root/kernel-headers
+rpm -ivh --oldpackage --test kernel-headers-6.12-6.12.27-alt1.x86_64.rpm kernel-headers-modules-6.12-6.12.27-alt1.x86_64.rpm &&
+rpm -ivh --oldpackage kernel-headers-6.12-6.12.27-alt1.x86_64.rpm kernel-headers-modules-6.12-6.12.27-alt1.x86_64.rpm
+apt-get install -y gcc13 make dkms
+gcc --version
+ls -l /lib/modules/$(uname -r)/build/Makefile
+```
+
+Установить агенты отдельно от регистрации:
+
+```bash
+clear
+/root/CyberBackup_18_64-bit.x86_64 \
+-a \
+-i BackupAndRecoveryAgent,PostgreSqlAgentFeature \
+--skip-registration
+```
+
+Установлены BackupAndRecoveryAgent и PostgreSqlAgentFeature 18.5.40801-1; сборка snapapi26 и file_protector завершена. При --skip-registration предупреждение о незарегистрированном агенте не означает ошибку установки пакетов. Регистрацию выполнить отдельно.
+
+![Установка компонентов агента](images/module-B/15/cod-srv-backup-agent-installed.png)
+
+### 22.24. Регистрация агента — следующий шаг
+
+Регистрация на сервере управления, проверка агента в консоли, установка агента PUB, создание Storage и запуск плана GitFlic пока не подтверждены. Добавить проверенные команды и итоговые снимки после выполнения. Не публиковать пароли, закрытые ключи, маркеры регистрации и журналы с идентификаторами сессий.
