@@ -20,7 +20,7 @@
 
 Выполняется до завершения задания 15.6 модуля Б (резервное копирование GitFlic). 
 
-**Статус:** GitFlic установлен и запущен на PUB, PostgreSQL и Redis подключены, локальный HTTP отвечает; доверенный HTTPS через Nginx и перенаправление проверены. Далее — настройка пользователей и проекта.
+**Статус:** задание 2.1 выполнено. GitFlic 4.12.0 работает на OpenJDK 11, PostgreSQL и Redis подключены; HTTPS и перенаправление проверены. Пароль администратора изменён, пользователь DevOps Master создан, вход проверен, приватный проект `master/infra` создан.
 
 ### 2.1. Подготовка дистрибутива
 
@@ -45,9 +45,9 @@ unzip -l /root/gitflic-server_onpremise_4.12.0.zip
 | Сервер | cod-srv.cod.ssa.prof |
 | База | gitflic |
 | Пользователь | gitflic_user |
-| Password | `P@ssw0rdGitFlic` |
+| Пароль | Согласно пункту 2.1.2.3 конкурсного задания |
 
-Пароль выше соответствует конкурсному заданию и предназначен только для учебного стенда; не использовать в рабочих системах и не публиковать реальные производственные секреты.
+Пароли вводить из конкурсного задания, не публиковать в репозитории и на скриншотах.
 
 На COD-SRV используется уже установленная PostgreSQL 18. Не переинициализировать её и не менять существующие базы.
 
@@ -105,10 +105,12 @@ runuser -u postgres -- psql -c 'SELECT pg_reload_conf();'
 ```bash
 clear
 apt-get update
-apt-get install -y java-17-openjdk redis nginx git postgresql18
+apt-get install -y java-11-openjdk redis nginx git postgresql18
 ```
 
-![Установка зависимостей GitFlic](images/module-D/02/pub-gitflic-dependencies-installed.png)
+Для GitFlic 4.12.0 используем OpenJDK 11 (подтверждены байт-код основного класса версии 55 и успешная работа приложения). На стенде проверена сборка 11.0.33.1.
+
+![Установка OpenJDK 11](images/module-D/02/pub-gitflic-java11-installed.png)
 
 ```bash
 clear
@@ -182,13 +184,16 @@ clear
 cd /opt/gitflic
 chmod 600 application.properties
 cp -a application.properties application.properties.bak
+read -rsp 'Пароль gitflic_user из задания: ' DB_PASSWORD
+echo
 sed -i \
 -e 's|^spring.datasource.url=.*|spring.datasource.url=jdbc:postgresql://cod-srv.cod.ssa.prof:5432/gitflic|' \
 -e 's|^spring.datasource.username=.*|spring.datasource.username=gitflic_user|' \
--e 's|^spring.datasource.password=.*|spring.datasource.password=P@ssw0rdGitFlic|' \
+-e "s|^spring.datasource.password=.*|spring.datasource.password=$DB_PASSWORD|" \
 -e 's|^gitflic.base.url=.*|gitflic.base.url=https://pub.ssa.prof|' \
 -e 's|^gitflic.transport.url=.*|gitflic.transport.url=https://pub.ssa.prof|' \
 -e '/^server.address=/d' application.properties
+unset DB_PASSWORD
 echo 'server.address=127.0.0.1' >> application.properties
 chown root:gitflic application.properties
 chmod 640 application.properties
@@ -207,10 +212,21 @@ psql -h cod-srv.cod.ssa.prof -p 5432 -U gitflic_user -d gitflic \
 
 ### 2.8. Служба systemd
 
+На PUB определить абсолютный путь к Java 11, не полагаясь на системные альтернативы:
+
+```bash
+clear
+JAVA11=$(rpm -ql java-11-openjdk-headless | grep '^/usr/lib/jvm/.*/bin/java$' | head -n 1)
+echo "$JAVA11"
+"$JAVA11" -version
+```
+
+Убедиться, что вывод показывает Java 11. В том же сеансе терминала создать службу:
+
 ```bash
 clear
 umask 022
-cat > /etc/systemd/system/gitflic.service <<'EOF'
+cat > /etc/systemd/system/gitflic.service <<EOF
 [Unit]
 Description=GitFlic Self-Hosted
 After=network-online.target redis.service
@@ -222,7 +238,7 @@ Type=simple
 User=gitflic
 Group=gitflic
 WorkingDirectory=/opt/gitflic
-ExecStart=/usr/bin/java -Xms512m -Xmx2g -jar /opt/gitflic/gitflic.jar --spring.config.additional-location=file:/opt/gitflic/application.properties
+ExecStart=$JAVA11 -Xms512m -Xmx2g -jar /opt/gitflic/gitflic.jar --spring.config.additional-location=file:/opt/gitflic/application.properties
 Restart=on-failure
 RestartSec=10
 TimeoutStartSec=300
@@ -231,10 +247,10 @@ TimeoutStartSec=300
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-free -h
+grep ExecStart /etc/systemd/system/gitflic.service
 ```
 
-![Создание службы GitFlic](images/module-D/02/pub-gitflic-systemd.png)
+![Служба GitFlic использует абсолютный путь к Java 11](images/module-D/02/pub-gitflic-java11-service.png)
 
 На проверочном стенде PUB выделено 6 ГБ RAM; для приведённых параметров JVM необходимо иметь достаточный запас памяти.
 
@@ -244,7 +260,7 @@ systemctl enable --now gitflic
 journalctl -u gitflic -f
 ```
 
-Первичная инициализация на данном стенде очень длительная: Flyway применил 560 миграций (в журнале execution time 19:44), а последний успешный запуск приложения занял 2691,783 секунды (около 45 минут). Не перезапускать службу только из-за отсутствия ответа HTTP до завершения инициализации; при смене PID или ошибках проверить журнал.
+Первичная инициализация на данном стенде очень длительная: Flyway применил 560 миграций. Подтверждённый запуск на Java 11 занял около 47 минут. Дождаться сообщений `Tomcat started` и `Started OnPremiseApplication`; до этого отсутствие ответа HTTP не означает сбой.
 
 ![Миграции базы данных](images/module-D/02/pub-gitflic-migrations.png)
 
@@ -254,20 +270,21 @@ journalctl -u gitflic -f
 clear
 systemctl is-active gitflic
 systemctl is-enabled gitflic
+systemctl show gitflic -p MainPID -p NRestarts
 ss -lntp | grep -E ':8080|:2255'
 curl -I --max-time 30 http://127.0.0.1:8080/
 ```
 
 Подтверждены active, enabled, порты 8080 (loopback), 2255 (SSH) и HTTP 302 с перенаправлением на /project.
 
-![Проверка службы GitFlic](images/module-D/02/pub-gitflic-service-ready.png)
+![Служба GitFlic после запуска на Java 11, NRestarts=0](images/module-D/02/pub-gitflic-java11-status.png)
 
 ```bash
 clear
 journalctl -u gitflic --no-pager | grep -E 'Tomcat started|Started OnPremiseApplication' | tail -n 10
 ```
 
-![Завершение запуска GitFlic](images/module-D/02/pub-gitflic-startup-complete.png)
+![Завершение запуска GitFlic на Java 11](images/module-D/02/pub-gitflic-java11-started.png)
 
 Следующий этап — выпуск отдельного сертификата для pub.ssa.prof через COD-CA и настройка HTTPS посредством Nginx.
 
@@ -354,7 +371,7 @@ ls -l /etc/nginx/ssl/
 
 ![Размещение сертификата и ключа](images/module-D/02/pub-gitflic-nginx-cert.png)
 
-Чистовой вариант с исправленным proxy_redirect (в исходном скриншоте создания конфигурации указано off; корректировка подтверждена в следующем пункте):
+Создать конфигурацию с перенаправлением HTTP на HTTPS и корректировкой заголовка Location от приложения:
 
 ```bash
 clear
@@ -395,8 +412,6 @@ ln -s /etc/nginx/sites-available.d/gitflic.conf /etc/nginx/sites-enabled.d/gitfl
 nginx -t
 ```
 
-![Конфигурация Nginx](images/module-D/02/pub-gitflic-nginx-config.png)
-
 ```bash
 clear
 systemctl enable --now nginx
@@ -416,12 +431,68 @@ curl -sSI --max-time 60 --cacert /root/gitflic-tls/COD-CA.crt \
 https://pub.ssa.prof/ | grep -Ei 'HTTP/|Location:'
 ```
 
-Подтверждены HTTP 301 с Location: https://pub.ssa.prof/ и HTTPS 302 с Location: https://pub.ssa.prof/project, без ошибки доверия сертификату. Если ранее применялся proxy_redirect off, заменить его на строку из чистового конфига и выполнить nginx -t && systemctl reload nginx.
+Подтверждены HTTP 301 с Location: https://pub.ssa.prof/ и HTTPS 302 с Location: https://pub.ssa.prof/project, без ошибки доверия сертификату.
 
 ![Проверка HTTPS и перенаправлений](images/module-D/02/pub-gitflic-nginx-https-check.png)
+
+![HTTPS после окончательного запуска на Java 11](images/module-D/02/pub-gitflic-java11-https.png)
 
 Открыть в браузере https://pub.ssa.prof/ на клиенте с установленным доверенным COD-CA.
 
 ![Вход в GitFlic по HTTPS](images/module-D/02/pub-gitflic-web-https.png)
 
-Далее — смена пароля администратора, регистрация Devops Master и создание приватного проекта infra.
+### 2.13. Изменение пароля администратора
+
+1. Открыть https://pub.ssa.prof/ и войти под `adminuser@admin.local` со штатным первоначальным паролем из [документации GitFlic](https://docs.gitflic.ru/latest/setup/gitflic_app/post_install/).
+2. Перейти в пользовательские настройки → Пароль.
+3. Ввести текущий пароль, новый пароль из п. 2.1.3.2 конкурсного задания и его подтверждение. Сохранить.
+4. Повторно войти с новым паролем.
+
+![Изменение пароля администратора](images/module-D/02/pub-gitflic-admin-password.png)
+
+### 2.14. Создание пользователя DevOps Master
+
+Войти под администратором. Открыть Админ панель → Пользователи → Создать пользователя.
+
+| Поле | Значение |
+|---|---|
+| Логин | master |
+| Email | master@ssa.prof |
+| Имя | DevOps |
+| Фамилия | Master |
+| Новый пароль и подтверждение | По пункту 2.1.4.2 конкурсного задания |
+| Максимальное количество проектов | 1000 (по умолчанию) |
+
+Остальные поля оставить по умолчанию. Не назначать права администратора. Создать пользователя через административную панель; настройка SMTP для этого способа не потребовалась.
+
+![Форма создания пользователя в админ-панели](images/module-D/02/pub-gitflic-user-create.png)
+
+Выйти из аккаунта администратора и войти с почтой `master@ssa.prof` и паролем из задания.
+
+![Успешный вход DevOps Master](images/module-D/02/pub-gitflic-master-login.png)
+
+### 2.15. Создание приватного проекта infra
+
+Под пользователем master открыть Проекты → Новый проект.
+
+| Поле | Значение |
+|---|---|
+| Владелец | DevOps Master |
+| Название | infra |
+| URL | infra |
+| Язык | Markdown |
+| Стандартная ветка | master |
+| Видимость | Приватный |
+
+README.md, .gitignore и лицензию не добавлять: оставляем репозиторий пустым для следующих заданий.
+
+![Создание проекта infra](images/module-D/02/pub-gitflic-infra-create.png)
+
+Нажать «Создать проект». Проверить, что открылась страница `master/infra` со статусом «приватный».
+
+![Созданный приватный проект infra](images/module-D/02/pub-gitflic-infra-private.png)
+
+- Веб-интерфейс: https://pub.ssa.prof/project/master/infra
+- HTTPS Git: https://pub.ssa.prof/project/master/infra.git
+
+Задание 2.1 выполнено. Далее завершить резервное копирование GitFlic (Б, 15.6) и перейти к настройке Ansible (Д, 3).
