@@ -20,7 +20,7 @@
 
 Выполняется до завершения задания 15.6 модуля Б (резервное копирование GitFlic). 
 
-**Статус:** архив с addons.iso скопирован, база PostgreSQL и расширения созданы. Установка и запуск приложения ещё не подтверждены.
+**Статус:** GitFlic установлен и запущен на PUB, PostgreSQL и Redis подключены, локальный HTTP отвечает. Далее — HTTPS и настройка пользователей и проекта.
 
 ### 2.1. Подготовка дистрибутива
 
@@ -45,9 +45,9 @@ unzip -l /root/gitflic-server_onpremise_4.12.0.zip
 | Сервер | cod-srv.cod.ssa.prof |
 | База | gitflic |
 | Пользователь | gitflic_user |
-| Password | `Passw0rdGitFlic` |
+| Password | `P@ssw0rdGitFlic` |
 
-Пароль выше — указанное оператором значение для учебного стенда; не использовать в рабочих системах и не публиковать реальные производственные секреты.
+Пароль выше соответствует конкурсному заданию и предназначен только для учебного стенда; не использовать в рабочих системах и не публиковать реальные производственные секреты.
 
 На COD-SRV используется уже установленная PostgreSQL 18. Не переинициализировать её и не менять существующие базы.
 
@@ -76,4 +76,197 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 ![База GitFlic и расширения](images/module-D/02/cod-srv-gitflic-postgresql-create.png)
 
-Подтверждены создание роли, базы и расширений pgcrypto (1.4) и pg_trgm (1.6). Настройка доступа PUB к PostgreSQL, установка GitFlic и HTTPS — следующие шаги.
+Подтверждены создание роли, базы и расширений pgcrypto (1.4) и pg_trgm (1.6). Далее настроить доступ PUB к PostgreSQL и установить приложение.
+
+### 2.3. Доступ PUB к PostgreSQL
+
+На COD-SRV проверить действующий файл `pg_hba.conf` командой:
+
+```bash
+clear
+runuser -u postgres -- psql -Atc 'SHOW hba_file;'
+```
+
+Если доступ ещё не разрешён, добавить в действующий `pg_hba.conf` узкое правило для базы и пользователя GitFlic (перед подходящими запрещающими правилами) и перечитать конфигурацию PostgreSQL:
+
+```text
+host gitflic gitflic_user 212.78.93.2/32 scram-sha-256
+```
+
+```bash
+clear
+runuser -u postgres -- psql -c 'SELECT pg_reload_conf();'
+```
+
+Адрес клиента на данном стенде — 212.78.93.2 (подтверждён запросом `inet_client_addr()`). На другом стенде сверить фактический адрес. Успешная аутентификация подтверждена; отдельного скриншота содержимого HBA нет.
+
+На PUB:
+
+```bash
+clear
+apt-get update
+apt-get install -y java-17-openjdk redis nginx git postgresql18
+```
+
+![Установка зависимостей GitFlic](images/module-D/02/pub-gitflic-dependencies-installed.png)
+
+```bash
+clear
+psql -h cod-srv.cod.ssa.prof -p 5432 -U gitflic_user -d gitflic -W
+```
+
+Ввести пароль из п. 2.2.
+
+```sql
+SELECT current_user, current_database(), inet_client_addr();
+\q
+```
+
+### 2.4. Redis и распаковка GitFlic
+
+На PUB:
+
+```bash
+clear
+systemctl enable --now redis
+systemctl is-active redis
+redis-cli ping
+```
+
+Ожидается active и PONG.
+
+![Redis готов](images/module-D/02/pub-gitflic-redis-ready.png)
+
+```bash
+clear
+mkdir -p /opt/gitflic
+unzip /root/gitflic-server_onpremise_4.12.0.zip -d /opt/gitflic/
+ls -lh /opt/gitflic/
+```
+
+![Распаковка GitFlic](images/module-D/02/pub-gitflic-unpacked.png)
+
+### 2.5. Служебный пользователь и каталоги
+
+```bash
+clear
+id gitflic || useradd --system --no-create-home --shell /sbin/nologin gitflic
+mkdir -p /var/gitflic/{repo,img,releases,cicd,registry}
+mkdir -p /var/log/gitflic /opt/gitflic/cert
+chown -R gitflic:gitflic /var/gitflic /var/log/gitflic
+```
+
+![Каталоги GitFlic](images/module-D/02/pub-gitflic-directories.png)
+
+### 2.6. Генерация внутренних ключей GitFlic
+
+```bash
+clear
+cd /opt/gitflic/cert
+umask 077
+ssh-keygen -t ed25519 -N "" -q -f key.pem
+openssl genpkey -algorithm RSA -out private_key.pem -pkeyopt rsa_keygen_bits:2048
+openssl rsa -pubout -in private_key.pem -out public_key.pem
+chown -R gitflic:gitflic /opt/gitflic/cert
+umask 022
+```
+
+![Генерация ключей](images/module-D/02/pub-gitflic-keys.png)
+
+Ключи не публиковать в репозитории. Это внутренние ключи приложения, не HTTPS-сертификат.
+
+### 2.7. Настройка application.properties
+
+```bash
+clear
+cd /opt/gitflic
+chmod 600 application.properties
+cp -a application.properties application.properties.bak
+sed -i \
+-e 's|^spring.datasource.url=.*|spring.datasource.url=jdbc:postgresql://cod-srv.cod.ssa.prof:5432/gitflic|' \
+-e 's|^spring.datasource.username=.*|spring.datasource.username=gitflic_user|' \
+-e 's|^spring.datasource.password=.*|spring.datasource.password=P@ssw0rdGitFlic|' \
+-e 's|^gitflic.base.url=.*|gitflic.base.url=https://pub.ssa.prof|' \
+-e 's|^gitflic.transport.url=.*|gitflic.transport.url=https://pub.ssa.prof|' \
+-e '/^server.address=/d' application.properties
+echo 'server.address=127.0.0.1' >> application.properties
+chown root:gitflic application.properties
+chmod 640 application.properties
+```
+
+Перед запуском проверить пароль непосредственно из файла:
+
+```bash
+clear
+PGPASSWORD="$(sed -n 's/^spring.datasource.password=//p' /opt/gitflic/application.properties)" \
+psql -h cod-srv.cod.ssa.prof -p 5432 -U gitflic_user -d gitflic \
+-c "SELECT current_user, current_database();"
+```
+
+![Подтверждение подключения по конфигурации](images/module-D/02/pub-gitflic-postgresql-check.png)
+
+### 2.8. Служба systemd
+
+```bash
+clear
+umask 022
+cat > /etc/systemd/system/gitflic.service <<'EOF'
+[Unit]
+Description=GitFlic Self-Hosted
+After=network-online.target redis.service
+Wants=network-online.target
+Requires=redis.service
+
+[Service]
+Type=simple
+User=gitflic
+Group=gitflic
+WorkingDirectory=/opt/gitflic
+ExecStart=/usr/bin/java -Xms512m -Xmx2g -jar /opt/gitflic/gitflic.jar --spring.config.additional-location=file:/opt/gitflic/application.properties
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+free -h
+```
+
+![Создание службы GitFlic](images/module-D/02/pub-gitflic-systemd.png)
+
+На проверочном стенде PUB выделено 6 ГБ RAM; для приведённых параметров JVM необходимо иметь достаточный запас памяти.
+
+```bash
+clear
+systemctl enable --now gitflic
+journalctl -u gitflic -f
+```
+
+Первичная инициализация на данном стенде очень длительная: Flyway применил 560 миграций (в журнале execution time 19:44), а последний успешный запуск приложения занял 2691,783 секунды (около 45 минут). Не перезапускать службу только из-за отсутствия ответа HTTP до завершения инициализации; при смене PID или ошибках проверить журнал.
+
+![Миграции базы данных](images/module-D/02/pub-gitflic-migrations.png)
+
+### 2.9. Проверка запуска GitFlic
+
+```bash
+clear
+systemctl is-active gitflic
+systemctl is-enabled gitflic
+ss -lntp | grep -E ':8080|:2255'
+curl -I --max-time 30 http://127.0.0.1:8080/
+```
+
+Подтверждены active, enabled, порты 8080 (loopback), 2255 (SSH) и HTTP 302 с перенаправлением на /project.
+
+![Проверка службы GitFlic](images/module-D/02/pub-gitflic-service-ready.png)
+
+```bash
+clear
+journalctl -u gitflic --no-pager | grep -E 'Tomcat started|Started OnPremiseApplication' | tail -n 10
+```
+
+![Завершение запуска GitFlic](images/module-D/02/pub-gitflic-startup-complete.png)
+
+Следующий этап — выпуск отдельного сертификата для pub.ssa.prof через COD-CA и настройка HTTPS посредством Nginx.
