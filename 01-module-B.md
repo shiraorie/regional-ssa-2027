@@ -8965,7 +8965,18 @@ clear
 ls -lh /home/master/docs/changelog.txt /home/master/docs/L3.drawio
 ```
 
-Оба шаблона созданы в репозитории. Их скачивание, заполнение и итоговая сверка на реальном COD-ADMIN должны быть выполнены участником; на учебном стенде эти действия пока отдельно не подтверждены.
+На учебном стенде оба шаблона успешно скачаны в `/home/master/docs/` (changelog.txt — около 3 КБ, L3.drawio — около 27 КБ). Если скачивание производится от root, привести права в соответствие:
+
+```bash
+clear
+chown master:master /home/master/docs
+chown master:master /home/master/docs/{changelog.txt,L3.drawio}
+chmod 0755 /home/master/docs
+chmod 0644 /home/master/docs/{changelog.txt,L3.drawio}
+ls -lh /home/master/docs/
+```
+
+По итоговому скриншоту подтверждены наличие файлов, владелец и группа master:master, права 0644. Фактическое заполнение журнала и сверка схемы выполняются участником на чемпионате.
 
 ### 23.3. Сохранение конфигураций маршрутизаторов (16.3)
 
@@ -8992,4 +9003,4 @@ show startup-config
 | COD-GW | [cod-gw-running-config-01.png](images/module-B/16/cod-gw-running-config-01.png), [cod-gw-running-config-02.png](images/module-B/16/cod-gw-running-config-02.png) | [cod-gw-startup-config-01.png](images/module-B/16/cod-gw-startup-config-01.png), [cod-gw-startup-config-02.png](images/module-B/16/cod-gw-startup-config-02.png) |
 | PROVIDER-GW | [provider-gw-running-config-01.png](images/module-B/16/provider-gw-running-config-01.png), [provider-gw-running-config-02.png](images/module-B/16/provider-gw-running-config-02.png) | [provider-gw-startup-config-01.png](images/module-B/16/provider-gw-startup-config-01.png), [provider-gw-startup-config-02.png](images/module-B/16/provider-gw-startup-config-02.png) |
 
-Задание 16.3: по предоставленным снимкам выполнена визуальная проверка пяти маршрутизаторов. Итоговый журнал и схема L3 подлежат отдельной проверке на COD-ADMIN (16.1 и 16.2).
+Задание 16.3: по предоставленным снимкам выполнена визуальная проверка пяти маршрутизаторов. Файлы для 16.1 и 16.2 размещены на COD-ADMIN с корректными владельцами и правами; финальное заполнение и сверка — по фактической конфигурации чемпионата.
