@@ -8887,21 +8887,50 @@ curl --cacert /var/lib/Acronis/CurlCaCertificates/cert_bundle.pem -I --max-time 
 
 ## Этап 23. Бережливое производство (задание 16)
 
-### 23.1. Журнал изменений (16.1)
+### 23.0. Скачивание и размещение файлов задания 16
 
-[Шаблон changelog.txt](templates/module-B/changelog.txt) содержит заготовки записей для всех 15 основных заданий модуля Б. Даты и время намеренно не заполнены. На чемпионате переносить в фактический журнал только выполненные изменения, уточняя список устройств и результат по реальной конфигурации. Не оставлять незаполненные шаблонные строки в сдаваемом журнале.
+Для 16.1 и 16.2 в репозитории подготовлены два отдельных шаблона:
 
-На COD-ADMIN от root создать каталог, не затирая существующий журнал:
+- [changelog.txt](templates/module-B/changelog.txt) — журнал изменений с незаполненными датами и временем;
+- [L3.drawio](templates/module-B/L3.drawio) — редактируемая схема L3 с адресами учебного стенда.
+
+На COD-ADMIN выполнить под пользователем **master**. Если открыт терминал root, сначала выполнить `su - master`.
 
 ```bash
 clear
-install -d -o master -g master -m 0755 /home/master/docs
-if [ ! -e /home/master/docs/changelog.txt ]; then
-    install -o master -g master -m 0644 /dev/null /home/master/docs/changelog.txt
-fi
+mkdir -p /home/master/docs /home/master/task16-template
+cd /home/master/task16-template
+BASE="https://raw.githubusercontent.com/shiraorie/regional-ssa-2027/main/templates/module-B"
+curl -fL "$BASE/changelog.txt" -o changelog.txt &&
+curl -fL "$BASE/L3.drawio" -o L3.drawio &&
+test -s changelog.txt &&
+test -s L3.drawio &&
+{
+    if [ ! -s /home/master/docs/changelog.txt ]; then
+        cp changelog.txt /home/master/docs/changelog.txt
+    fi
+    if [ ! -e /home/master/docs/L3.drawio ]; then
+        cp L3.drawio /home/master/docs/L3.drawio
+    fi
+}
+ls -l /home/master/docs/
 ```
 
-Под учётной записью master после каждого выполненного задания:
+Команды скачивают оба файла и копируют их в каталог для сдачи. Уже заполненный журнал и существующую схему не перезаписывают; при повторном скачивании оригиналы шаблонов остаются в `/home/master/task16-template/`. При ошибке curl проверить Интернет и DNS; не отключать проверку TLS.
+
+При необходимости скачать **весь репозиторий** (инструкции, изображения, шаблоны) отдельным ZIP-архивом:
+
+```bash
+clear
+cd /home/master
+curl -fL https://github.com/shiraorie/regional-ssa-2027/archive/refs/heads/main.zip -o regional-ssa-2027.zip
+```
+
+Распаковать в отдельный каталог, например через `unzip regional-ssa-2027.zip`. Для задания 16 целиком архив скачивать необязательно.
+
+### 23.1. Журнал изменений (16.1)
+
+После скачивания открыть файл под пользователем master:
 
 ```bash
 clear
@@ -8909,45 +8938,34 @@ date '+%d.%m.%Y %H:%M'
 nano /home/master/docs/changelog.txt
 ```
 
-Вписать запись из шаблона, указав фактическое время, устройство и изменение. Готовые записи можно добавлять напрямую, например, после выполнения соответствующего задания на COD-SRV:
+В шаблоне 16 записей для основных заданий модуля Б и фактического результата резервного копирования. На чемпионате по ходу работы заменить `ДД.ММ.ГГГГ ЧЧ:ММ` на реальные даты и время, уточнить устройства и действия по фактической конфигурации. Удалить записи невыполненных заданий. Не оставлять незаполненные шаблонные строки и не указывать успешное завершение резервного копирования до проверки его итогового статуса.
 
-```bash
-printf '%s – COD-SRV – Б.07: настроены зоны DNS и проверено разрешение имен.\n' "$(date '+%d.%m.%Y %H:%M')" >> /home/master/docs/changelog.txt
-```
-
-Перед сдачей проверить журнал:
+Перед сдачей проверить:
 
 ```bash
 clear
 cat /home/master/docs/changelog.txt
-grep -oE 'Б\.[0-9]+' /home/master/docs/changelog.txt | sort -u
+grep -oE 'Б\\.[0-9]+' /home/master/docs/changelog.txt | sort -u
+grep -nE 'ДД\\.ММ\\.ГГГГ|УКАЗАТЬ ФАКТИЧЕСКИЙ РЕЗУЛЬТАТ' /home/master/docs/changelog.txt
 ```
 
-Должны быть не менее 10 различных выполненных заданий, реальные даты/время и соответствие фактической конфигурации. В случае продолжающегося резервного копирования не указывать успех до проверки его итогового статуса.
-
-Шаблон подготовлен; создание и проверка фактического журнала на COD-ADMIN ещё не подтверждены.
-
+Должны быть записи как минимум по 10 различным выполненным заданиям, реальные даты и время; последняя команда не должна показывать оставшиеся шаблонные значения. Файл сдачи: `/home/master/docs/changelog.txt`.
 
 ### 23.2. Схема L3 (16.2)
 
-[Редактируемый шаблон схемы L3 (Draw.io)](templates/module-B/L3.drawio) построен по адресации учебного стенда. Содержит магистраль GW-CORE / GW-1 / GW-2 / GW-3, COD-GW, COD-SW-CORE и устройства ЦОД, а также смежные сегменты PROVIDER и ZSPD. Все указанные IPv4-адреса сопровождаются масками CIDR.
+После скачивания открыть `/home/master/docs/L3.drawio` в Draw.io (diagrams.net или настольной версии).
 
-1. Скачать шаблон и открыть в Draw.io (diagrams.net / настольная версия).
-2. Сверить адреса с фактическими настройками. На Linux использовать `ip -br -4 a`, на EcoRouter — `show ip interface brief` и при необходимости `show running-config` для проверки масок.
-3. Особое внимание: DHCP на GW-CORE (ens18) и COD-ADMIN, а также плановый адрес ZSPD-FW. Указать фактические адреса и маски; если конфигурация не подтверждена, не выдавать плановое значение за фактическое.
-4. Сохранить отредактированную схему на COD-ADMIN в `/home/master/docs/L3.drawio`. При необходимости экспортировать в PNG или PDF.
-
-На COD-ADMIN под пользователем master (если шаблон скачан в стандартный каталог загрузок):
+1. Сверить адреса и маски на всех устройствах COD и маршрутизаторах GW-*. На Linux использовать `ip -br -4 a`, на EcoRouter — `show ip interface brief` и при необходимости `show running-config`.
+2. В частности, проверить внешнюю DHCP-аренду GW-CORE (ens18), аренду COD-ADMIN и плановый адрес ZSPD-FW. Указать фактические данные; не выдавать плановый адрес за подтверждённый.
+3. Сохранить отредактированную схему в `/home/master/docs/L3.drawio`; при необходимости вместо Draw.io допустим экспорт в L3.png или L3.pdf.
+4. Открыть итоговый файл, проверить читаемость. 
 
 ```bash
 clear
-mkdir -p /home/master/docs
-cp -i "$(xdg-user-dir DOWNLOAD)/L3.drawio" /home/master/docs/L3.drawio
-ls -l /home/master/docs/L3.drawio
+ls -lh /home/master/docs/changelog.txt /home/master/docs/L3.drawio
 ```
 
-Если файл скачан в другой каталог, указать его фактический путь. После редактирования открыть сохранённую схему и проверить читаемость и соответствие адресов стенду. Шаблон подготовлен; размещение и итоговая сверка на COD-ADMIN ещё не подтверждены.
-
+Оба шаблона созданы в репозитории. Их скачивание, заполнение и итоговая сверка на реальном COD-ADMIN должны быть выполнены участником; на учебном стенде эти действия пока отдельно не подтверждены.
 
 ### 23.3. Сохранение конфигураций маршрутизаторов (16.3)
 
@@ -8964,14 +8982,14 @@ show startup-config
 
 По представленным скриншотам параметры пяти маршрутизаторов визуально сверены: в видимых строках расхождений не выявлено. На части скриншотов заголовки команд или начальные строки обрезаны; отдельное машинное построчное сравнение и перезагрузка не проводились.
 
-Скриншоты для каталога `images/module-B/23/` (архив содержит 20 PNG; загрузить в репозиторий):
+Скриншоты загружены в [images/module-B/16/](images/module-B/16/):
 
 | Устройство | Текущая конфигурация | Загрузочная конфигурация |
 |---|---|---|
-| GW-1 | `gw-1-running-config-01.png`, `gw-1-running-config-02.png` | `gw-1-startup-config-01.png`, `gw-1-startup-config-02.png` |
-| GW-2 | `gw-2-running-config-01.png`, `gw-2-running-config-02.png` | `gw-2-startup-config-01.png`, `gw-2-startup-config-02.png` |
-| GW-3 | `gw-3-running-config-01.png`, `gw-3-running-config-02.png` | `gw-3-startup-config-01.png`, `gw-3-startup-config-02.png` |
-| COD-GW | `cod-gw-running-config-01.png`, `cod-gw-running-config-02.png` | `cod-gw-startup-config-01.png`, `cod-gw-startup-config-02.png` |
-| PROVIDER-GW | `provider-gw-running-config-01.png`, `provider-gw-running-config-02.png` | `provider-gw-startup-config-01.png`, `provider-gw-startup-config-02.png` |
+| GW-1 | [gw-1-running-config-01.png](images/module-B/16/gw-1-running-config-01.png), [gw-1-running-config-02.png](images/module-B/16/gw-1-running-config-02.png) | [gw-1-startup-config-01.png](images/module-B/16/gw-1-startup-config-01.png), [gw-1-startup-config-02.png](images/module-B/16/gw-1-startup-config-02.png) |
+| GW-2 | [gw-2-running-config-01.png](images/module-B/16/gw-2-running-config-01.png), [gw-2-running-config-02.png](images/module-B/16/gw-2-running-config-02.png) | [gw-2-startup-config-01.png](images/module-B/16/gw-2-startup-config-01.png), [gw-2-startup-config-02.png](images/module-B/16/gw-2-startup-config-02.png) |
+| GW-3 | [gw-3-running-config-01.png](images/module-B/16/gw-3-running-config-01.png), [gw-3-running-config-02.png](images/module-B/16/gw-3-running-config-02.png) | [gw-3-startup-config-01.png](images/module-B/16/gw-3-startup-config-01.png), [gw-3-startup-config-02.png](images/module-B/16/gw-3-startup-config-02.png) |
+| COD-GW | [cod-gw-running-config-01.png](images/module-B/16/cod-gw-running-config-01.png), [cod-gw-running-config-02.png](images/module-B/16/cod-gw-running-config-02.png) | [cod-gw-startup-config-01.png](images/module-B/16/cod-gw-startup-config-01.png), [cod-gw-startup-config-02.png](images/module-B/16/cod-gw-startup-config-02.png) |
+| PROVIDER-GW | [provider-gw-running-config-01.png](images/module-B/16/provider-gw-running-config-01.png), [provider-gw-running-config-02.png](images/module-B/16/provider-gw-running-config-02.png) | [provider-gw-startup-config-01.png](images/module-B/16/provider-gw-startup-config-01.png), [provider-gw-startup-config-02.png](images/module-B/16/provider-gw-startup-config-02.png) |
 
 Задание 16.3: по предоставленным снимкам выполнена визуальная проверка пяти маршрутизаторов. Итоговый журнал и схема L3 подлежат отдельной проверке на COD-ADMIN (16.1 и 16.2).
