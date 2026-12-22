@@ -8947,3 +8947,31 @@ ls -l /home/master/docs/L3.drawio
 ```
 
 Если файл скачан в другой каталог, указать его фактический путь. После редактирования открыть сохранённую схему и проверить читаемость и соответствие адресов стенду. Шаблон подготовлен; размещение и итоговая сверка на COD-ADMIN ещё не подтверждены.
+
+
+### 23.3. Сохранение конфигураций маршрутизаторов (16.3)
+
+На каждом из пяти маршрутизаторов GW-1, GW-2, GW-3, COD-GW и PROVIDER-GW в привилегированном режиме:
+
+```text
+enable
+write memory
+show running-config
+show startup-config
+```
+
+Сравнить текущую и загрузочную конфигурации. Команда `show startup-config` проверена на EcoRouterOS Rose. Перезагрузка для этого задания не требуется. На скриншотах скрывать значения SNMP community, пароли и другие секреты.
+
+По представленным скриншотам параметры пяти маршрутизаторов визуально сверены: в видимых строках расхождений не выявлено. На части скриншотов заголовки команд или начальные строки обрезаны; отдельное машинное построчное сравнение и перезагрузка не проводились.
+
+Скриншоты для каталога `images/module-B/23/` (архив содержит 20 PNG; загрузить в репозиторий):
+
+| Устройство | Текущая конфигурация | Загрузочная конфигурация |
+|---|---|---|
+| GW-1 | `gw-1-running-config-01.png`, `gw-1-running-config-02.png` | `gw-1-startup-config-01.png`, `gw-1-startup-config-02.png` |
+| GW-2 | `gw-2-running-config-01.png`, `gw-2-running-config-02.png` | `gw-2-startup-config-01.png`, `gw-2-startup-config-02.png` |
+| GW-3 | `gw-3-running-config-01.png`, `gw-3-running-config-02.png` | `gw-3-startup-config-01.png`, `gw-3-startup-config-02.png` |
+| COD-GW | `cod-gw-running-config-01.png`, `cod-gw-running-config-02.png` | `cod-gw-startup-config-01.png`, `cod-gw-startup-config-02.png` |
+| PROVIDER-GW | `provider-gw-running-config-01.png`, `provider-gw-running-config-02.png` | `provider-gw-startup-config-01.png`, `provider-gw-startup-config-02.png` |
+
+Задание 16.3: по предоставленным снимкам выполнена визуальная проверка пяти маршрутизаторов. Итоговый журнал и схема L3 подлежат отдельной проверке на COD-ADMIN (16.1 и 16.2).
