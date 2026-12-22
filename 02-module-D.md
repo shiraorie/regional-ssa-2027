@@ -20,7 +20,7 @@
 
 Выполняется до завершения задания 15.6 модуля Б (резервное копирование GitFlic). 
 
-**Статус:** GitFlic установлен и запущен на PUB, PostgreSQL и Redis подключены, локальный HTTP отвечает. Далее — HTTPS и настройка пользователей и проекта.
+**Статус:** GitFlic установлен и запущен на PUB, PostgreSQL и Redis подключены, локальный HTTP отвечает; доверенный HTTPS через Nginx и перенаправление проверены. Далее — настройка пользователей и проекта.
 
 ### 2.1. Подготовка дистрибутива
 
@@ -270,3 +270,158 @@ journalctl -u gitflic --no-pager | grep -E 'Tomcat started|Started OnPremiseAppl
 ![Завершение запуска GitFlic](images/module-D/02/pub-gitflic-startup-complete.png)
 
 Следующий этап — выпуск отдельного сертификата для pub.ssa.prof через COD-CA и настройка HTTPS посредством Nginx.
+
+### 2.10. Выпуск сертификата pub.ssa.prof через COD-CA
+
+На PUB:
+
+```bash
+clear
+mkdir -p -m 700 /root/gitflic-tls
+cd /root/gitflic-tls
+umask 077
+openssl req -new -newkey rsa:2048 -nodes -sha256 \
+-keyout pub.key -out pub.csr \
+-subj '/C=RU/O=PROF/OU=SSA/CN=pub.ssa.prof' \
+-addext 'subjectAltName=DNS:pub.ssa.prof'
+openssl req -in pub.csr -noout -verify -subject
+scp pub.csr master@cod-srv.cod.ssa.prof:/home/master/pub.csr
+```
+
+![Создание CSR](images/module-D/02/pub-gitflic-tls-csr.png)
+
+На COD-SRV:
+
+```bash
+clear
+install -m 0644 /home/master/pub.csr /etc/openssl/CA/csr/pub.csr
+cat > /etc/openssl/CA/pub-ext.cnf <<'EOF'
+[ server_cert ]
+basicConstraints = critical, CA:false
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
+[ alt_names ]
+DNS.1 = pub.ssa.prof
+EOF
+```
+
+![Расширения сертификата](images/module-D/02/cod-srv-gitflic-tls-ext.png)
+
+```bash
+clear
+openssl ca -config /etc/openssl/CA/openssl.cnf \
+-extfile /etc/openssl/CA/pub-ext.cnf -extensions server_cert \
+-in /etc/openssl/CA/csr/pub.csr -out /etc/openssl/CA/certs/pub.crt \
+-days 365 -md sha256 -notext -batch
+openssl verify -CAfile /etc/openssl/CA/certs/ca.crt -purpose sslserver \
+-verify_hostname pub.ssa.prof /etc/openssl/CA/certs/pub.crt
+install -o master -g master -m 0644 /etc/openssl/CA/certs/pub.crt /home/master/pub.crt
+```
+
+![Подписание сертификата](images/module-D/02/cod-srv-gitflic-tls-sign.png)
+
+На PUB:
+
+```bash
+clear
+cd /root/gitflic-tls
+scp master@cod-srv.cod.ssa.prof:/home/master/pub.crt .
+scp master@cod-srv.cod.ssa.prof:/home/master/COD-CA.crt .
+openssl verify -CAfile COD-CA.crt -purpose sslserver -verify_hostname pub.ssa.prof pub.crt
+openssl x509 -in pub.crt -noout -modulus | sha256sum
+openssl rsa -in pub.key -noout -modulus | sha256sum
+```
+
+Подтверждены OK, совпадение контрольных сумм ключа и сертификата, срок 365 дней. Закрытый ключ не копировать с PUB и не публиковать.
+
+![Проверка TLS](images/module-D/02/pub-gitflic-tls-verify.png)
+
+### 2.11. Nginx для HTTP и HTTPS
+
+На PUB (службу GitFlic не перезапускать). На используемом ALT Server Nginx подключает /etc/nginx/sites-enabled.d/*.conf.
+
+```bash
+clear
+umask 022
+mkdir -p /etc/nginx/ssl
+install -m 0644 /root/gitflic-tls/pub.crt /etc/nginx/ssl/pub.crt
+install -m 0600 /root/gitflic-tls/pub.key /etc/nginx/ssl/pub.key
+ls -l /etc/nginx/ssl/
+```
+
+![Размещение сертификата и ключа](images/module-D/02/pub-gitflic-nginx-cert.png)
+
+Чистовой вариант с исправленным proxy_redirect (в исходном скриншоте создания конфигурации указано off; корректировка подтверждена в следующем пункте):
+
+```bash
+clear
+mkdir -p /etc/nginx/sites-available.d /etc/nginx/sites-enabled.d
+cat > /etc/nginx/sites-available.d/gitflic.conf <<'EOF'
+server {
+    listen 80;
+    server_name pub.ssa.prof;
+    return 301 https://pub.ssa.prof$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name pub.ssa.prof;
+    ssl_certificate /etc/nginx/ssl/pub.crt;
+    ssl_certificate_key /etc/nginx/ssl/pub.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 1G;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Ssl ON;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+        proxy_redirect http://pub.ssa.prof/ https://pub.ssa.prof/;
+    }
+}
+EOF
+ln -s /etc/nginx/sites-available.d/gitflic.conf /etc/nginx/sites-enabled.d/gitflic.conf
+nginx -t
+```
+
+![Конфигурация Nginx](images/module-D/02/pub-gitflic-nginx-config.png)
+
+```bash
+clear
+systemctl enable --now nginx
+systemctl reload nginx
+systemctl is-active nginx
+ss -lntp | grep -E ':80 |:443 |:8080|:2255'
+```
+
+![Служба Nginx и порты](images/module-D/02/pub-gitflic-nginx-service.png)
+
+### 2.12. Проверка перенаправления и HTTPS
+
+```bash
+clear
+curl -I --max-time 60 http://pub.ssa.prof/
+curl -sSI --max-time 60 --cacert /root/gitflic-tls/COD-CA.crt \
+https://pub.ssa.prof/ | grep -Ei 'HTTP/|Location:'
+```
+
+Подтверждены HTTP 301 с Location: https://pub.ssa.prof/ и HTTPS 302 с Location: https://pub.ssa.prof/project, без ошибки доверия сертификату. Если ранее применялся proxy_redirect off, заменить его на строку из чистового конфига и выполнить nginx -t && systemctl reload nginx.
+
+![Проверка HTTPS и перенаправлений](images/module-D/02/pub-gitflic-nginx-https-check.png)
+
+Открыть в браузере https://pub.ssa.prof/ на клиенте с установленным доверенным COD-CA.
+
+![Вход в GitFlic по HTTPS](images/module-D/02/pub-gitflic-web-https.png)
+
+Далее — смена пароля администратора, регистрация Devops Master и создание приватного проекта infra.
