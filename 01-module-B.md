@@ -8228,6 +8228,8 @@ grep -F 'COD-GW' /var/log/zabbix/zabbix_server.log | tail -n 30
 
 ## Этап 22. Кибер Бэкап 18.5 (задание 15)
 
+**[Открыть отдельную полную инструкцию этапа 22 — команды и скриншоты](22-cyberbackup.md).**
+
 На DATA устанавливаем сервер управления, агент Linux и узел хранения; PostgreSQL находится на COD-SRV. Используется версия 18.5.40801. [Инструкция разработчика](https://edunet.au-team.ru/mod/page/view.php?id=1486) — дополнительный источник; внешняя СУБД предусмотрена конкурсным заданием.
 
 **Статус:** сервер управления, внешняя БД, доверенный HTTPS, административная авторизация и установка агента Linux/PostgreSQL на COD-SRV подтверждены. Регистрация COD-SRV подтверждена. Linux-агент PUB установлен. Регистрация PUB подтверждена. Управляемое хранилище Storage создано. План GitFlic применён к PUB; резервное копирование запущено (зафиксирован прогресс 1%). Для учебного прохождения настройка считается выполненной; успешное завершение копирования пока не подтверждено.
@@ -8243,7 +8245,7 @@ uname -r
 ip -br a
 ```
 
-При необходимости установить имя `data.cod.ssa.prof` и исправить соответствующую запись в `/etc/hosts`, сохранив остальные записи.
+Если имя отличается от требуемого, выполнить `hostnamectl set-hostname data.cod.ssa.prof`. В `/etc/hosts` при необходимости исправить только запись этого узла, сохранив остальные записи. Проверить `hostname -f` и `getent hosts data.cod.ssa.prof`.
 
 ```bash
 clear
@@ -8289,7 +8291,7 @@ rpm -q postgresql18-contrib
 runuser -u postgres -- psql
 ```
 
-Если contrib отсутствует, установить `postgresql18-contrib`. В psql создать роль (если её ещё нет), пароль взять из задания. SUPERUSER и max_connections=200 — требования установки внешней СУБД; возможность отзыва SUPERUSER после установки не проверена.
+Если contrib отсутствует, выйти из psql командой `\q`, установить `apt-get install -y postgresql18-contrib`, затем снова выполнить `runuser -u postgres -- psql`. В psql создать роль (если её ещё нет), пароль взять из задания. SUPERUSER и max_connections=200 — требования установки внешней СУБД; возможность отзыва SUPERUSER после установки не проверена.
 
 ```sql
 CREATE ROLE backup_user WITH LOGIN CREATEDB;
@@ -8542,7 +8544,7 @@ grep -qxF admin /etc/security/acronisagent.conf || echo admin >> /etc/security/a
 cat /etc/security/acronisagent.conf
 ```
 
-Пароль из задания. Не добавлять admin в wheel только ради доступа к Кибер Бэкап. Войти в веб-консоль под root, открыть Settings → Accounts → Organization → Add account → Local machine, выбрать admin кнопкой +, роль Administrator, нажать Add. Выйти и войти как admin. Успешный вход подтверждён пользователем стенда 17.12.2026; отдельного снимка консоли после входа пока нет.
+Пароль из задания. Не добавлять admin в wheel только ради доступа к Кибер Бэкап. На COD-ADMIN открыть `https://data.cod.ssa.prof:9877/`, войти под root с системным паролем DATA. Открыть **Настройки → Учётные записи → Организация → Добавить учётную запись → Локальная машина** (Settings → Accounts → Organization → Add account → Local machine), выбрать admin кнопкой «+», назначить роль Administrator («Администратор»), нажать «Добавить». Выйти и войти как admin, используя пароль из задания. Успешный вход подтверждён пользователем стенда 17.12.2026; отдельного снимка консоли после входа пока нет.
 
 ![Разрешение входа admin](images/module-B/15/data-backup-admin-pam-config.png)
 
@@ -8556,7 +8558,16 @@ cat /etc/security/acronisagent.conf
 
 ### 22.23. Агент PostgreSQL на COD-SRV
 
-На COD-SRV от root. Установщик уже доступен на DATA в /home/master; при необходимости сначала поместить туда копию с правом чтения для master.
+Сначала на DATA от root предоставить пользователю master копию установщика для передачи на COD-SRV и PUB. Установщик занимает около 1,8 ГБ; проверить свободное место перед копированием. Не передавать закрытые ключи и пароли.
+
+```bash
+clear
+df -h /home/master
+install -o master -g master -m 0755 /root/CyberBackup_18_64-bit.x86_64 /home/master/CyberBackup_18_64-bit.x86_64
+ls -lh /home/master/CyberBackup_18_64-bit.x86_64
+```
+
+Затем на COD-SRV от root:
 
 ```bash
 clear
@@ -8871,7 +8882,7 @@ curl --cacert /var/lib/Acronis/CurlCaCertificates/cert_bundle.pem -I --max-time 
 
 ![Параметры плана GitFlic](images/module-B/15/pub-backup-gitflic-plan.png)
 
-Нажать «Применить» и дождаться оптимизации и назначения плана.
+Порядок ввода в интерфейсе: нажать на название нового плана и установить **GitFlic**; в «Выбор данных» установить «Файлы/папки»; в «Элементы для резервного копирования» выбрать или ввести `/var/gitflic/` на PUB; в «Место сохранения» выбрать управляемое Storage на DATA; при запросе ввести разрешённые учётные данные хранилища. Нажать «Применить» и дождаться оптимизации и назначения плана.
 
 ![Оптимизация плана GitFlic](images/module-B/15/pub-backup-gitflic-plan-applied.png)
 
